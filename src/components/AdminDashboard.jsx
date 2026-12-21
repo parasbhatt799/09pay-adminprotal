@@ -1,0 +1,536 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Receipt,
+  ShieldCheck,
+  Building2,
+  QrCode,
+  Send,
+  CreditCard,
+  Calendar,
+  RefreshCw,
+  TrendingUp
+} from 'lucide-react';
+import {
+  fetchUsersList,
+  fetchPaymentRequests,
+  fetchOfflineBillRequests,
+  fetchAllPayoutsAdmin,
+  fetchAllPayoutVerificationsAdmin,
+  fetchAllCCBillsAdmin,
+  fetchAllBillPaymentsAdmin,
+  fetchDashboardSummaryMetrics,
+  supabase
+} from '../lib/supabase';
+import {
+  filterItemsByDateRange,
+  buildChartBuckets,
+  WaveAreaChart,
+  HalfDonutSparklineChart,
+  VerticalBarChart,
+  ComboBarLineChart,
+  DonutGaugeChart
+} from './DashboardCharts';
+
+export function AdminDashboard({ onNavigateToUsers, onNavigateTab, totalUsersCount = 0 }) {
+  const [users, setUsers] = useState([]);
+  const [qrRequests, setQrRequests] = useState([]);
+  const [offlineRequests, setOfflineRequests] = useState([]);
+  const [payouts, setPayouts] = useState([]);
+  const [verifications, setVerifications] = useState([]);
+  const [ccBills, setCcBills] = useState([]);
+  const [liveBills, setLiveBills] = useState([]);
+  const [dbSummary, setDbSummary] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  // Real-time Date Filter (Default: Today)
+  const [dateFilter, setDateFilter] = useState('TODAY');
+  const [customStartDate, setCustomStartDate] = useState('');
+  const [customEndDate, setCustomEndDate] = useState('');
+
+  const loadDbSummary = async (f = dateFilter, s = customStartDate, e = customEndDate) => {
+    const res = await fetchDashboardSummaryMetrics({
+      userId: null,
+      dateFilter: f,
+      customStart: s,
+      customEnd: e
+    });
+    if (res) setDbSummary(res);
+  };
+
+  const loadMetrics = async (silent = false) => {
+    try {
+      if (!silent) setLoading(true);
+      const [usersRes, qrList, offList, payoutList, verifyList, ccList, billList] = await Promise.all([
+        fetchUsersList().catch(() => ({ data: [] })),
+        fetchPaymentRequests().catch(() => []),
+        fetchOfflineBillRequests().catch(() => []),
+        fetchAllPayoutsAdmin().catch(() => []),
+        fetchAllPayoutVerificationsAdmin().catch(() => []),
+        fetchAllCCBillsAdmin().catch(() => []),
+        fetchAllBillPaymentsAdmin().catch(() => []),
+        loadDbSummary(dateFilter, customStartDate, customEndDate).catch(() => null)
+      ]);
+
+      setUsers(Array.isArray(usersRes?.data) ? usersRes.data : []);
+      setQrRequests(qrList || []);
+      setOfflineRequests(offList || []);
+      setPayouts(payoutList || []);
+      setVerifications(verifyList || []);
+      setCcBills(ccList || []);
+      setLiveBills(billList || []);
+    } catch (e) {
+      console.error('Admin dashboard metrics load error:', e);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadDbSummary(dateFilter, customStartDate, customEndDate);
+  }, [dateFilter, customStartDate, customEndDate]);
+
+  useEffect(() => {
+    loadMetrics();
+
+    const handleUpdate = () => loadMetrics(true);
+    window.addEventListener('09pay-user-updated', handleUpdate);
+    window.addEventListener('09pay-qr-requests-updated', handleUpdate);
+    window.addEventListener('09pay-offline-requests-updated', handleUpdate);
+    window.addEventListener('09pay-payouts-updated', handleUpdate);
+    window.addEventListener('09pay-verifications-updated', handleUpdate);
+    window.addEventListener('09pay-cc-bills-updated', handleUpdate);
+    window.addEventListener('09pay-bill-payments-updated', handleUpdate);
+    window.addEventListener('storage', handleUpdate);
+
+    let channel = null;
+    if (supabase) {
+      channel = supabase
+        .channel('admin-dashboard-realtime-all')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, handleUpdate)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'payment_requests' }, handleUpdate)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'offline_bill_requests' }, handleUpdate)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'payout_transactions' }, handleUpdate)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'payout_verifications' }, handleUpdate)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'cc_bill_payments' }, handleUpdate)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'bill_payments' }, handleUpdate)
+        .subscribe();
+    }
+
+    const pollTimer = setInterval(() => loadMetrics(true), 15000);
+
+    return () => {
+      window.removeEventListener('09pay-user-updated', handleUpdate);
+      window.removeEventListener('09pay-qr-requests-updated', handleUpdate);
+      window.removeEventListener('09pay-offline-requests-updated', handleUpdate);
+      window.removeEventListener('09pay-payouts-updated', handleUpdate);
+      window.removeEventListener('09pay-verifications-updated', handleUpdate);
+      window.removeEventListener('09pay-cc-bills-updated', handleUpdate);
+      window.removeEventListener('09pay-bill-payments-updated', handleUpdate);
+      window.removeEventListener('storage', handleUpdate);
+      clearInterval(pollTimer);
+      if (channel && supabase) supabase.removeChannel(channel);
+    };
+  }, []);
+
+  const registeredCount = dbSummary?.viaRpc
+    ? Number(dbSummary.users_count || users.length || totalUsersCount)
+    : (users.length > 0 ? users.length : totalUsersCount);
+  const usersMap = new Map(users.map((u) => [String(u.id), u]));
+
+  // Date-filtered datasets (used for interactive charts + fallback)
+  const fQrReqs = filterItemsByDateRange(qrRequests, dateFilter, customStartDate, customEndDate);
+  const fOfflineReqs = filterItemsByDateRange(offlineRequests, dateFilter, customStartDate, customEndDate);
+  const fPayouts = filterItemsByDateRange(payouts, dateFilter, customStartDate, customEndDate);
+  const fVerifies = filterItemsByDateRange(verifications, dateFilter, customStartDate, customEndDate);
+  const fCcBills = filterItemsByDateRange(ccBills, dateFilter, customStartDate, customEndDate);
+  const fLiveBills = filterItemsByDateRange(liveBills, dateFilter, customStartDate, customEndDate);
+
+  // 1. QR Approved Payments
+  const approvedQrReqs = fQrReqs.filter((r) => r.status === 'approved');
+  const getQrCharge = (r) => {
+    const gross = Number(r.amount || 0);
+    const net = r.net_amount ?? r.net_credited;
+    if (net !== undefined && net !== null) return Math.max(0, gross - Number(net));
+    const userProf = usersMap.get(String(r.user_id));
+    const pct = Number(r.charge_percent ?? userProf?.qr_charge_percent ?? 0);
+    return Number(((gross * pct) / 100).toFixed(2));
+  };
+  const qrApprovedCount = dbSummary?.viaRpc ? Number(dbSummary.qr?.approved_count || 0) : approvedQrReqs.length;
+  const qrApprovedTotal = dbSummary?.viaRpc ? Number(dbSummary.qr?.approved_amount || 0) : approvedQrReqs.reduce((sum, r) => sum + Number(r.amount || 0), 0);
+  const qrChargeTotal = dbSummary?.viaRpc ? Number(dbSummary.qr?.charge_total || 0) : approvedQrReqs.reduce((sum, r) => sum + getQrCharge(r), 0);
+  const qrChartData = buildChartBuckets(approvedQrReqs, dateFilter, customStartDate, customEndDate, (r) => Number(r.amount || 0));
+
+  // 2. Offline Bill Payments (Approved)
+  const approvedOffline = fOfflineReqs.filter((r) => r.status === 'approved');
+  const offlineSubmittedCount = dbSummary?.viaRpc ? Number(dbSummary.offline?.submitted_count || 0) : fOfflineReqs.length;
+  const offlineApprovedCount = dbSummary?.viaRpc ? Number(dbSummary.offline?.approved_count || 0) : approvedOffline.length;
+  const pendingOfflineCount = dbSummary?.viaRpc ? Number(dbSummary.offline?.pending_count || 0) : fOfflineReqs.filter((r) => r.status === 'pending').length;
+  const rejectedOfflineCount = dbSummary?.viaRpc ? Number(dbSummary.offline?.rejected_count || 0) : fOfflineReqs.filter((r) => r.status === 'rejected').length;
+  const offlineApprovedTotal = dbSummary?.viaRpc ? Number(dbSummary.offline?.approved_amount || 0) : approvedOffline.reduce((sum, r) => sum + Number(r.amount || 0), 0);
+  const offlineChargeTotal = dbSummary?.viaRpc ? Number(dbSummary.offline?.charge_total || 0) : approvedOffline.reduce((sum, r) => sum + Number(r.charge_amount || 0), 0);
+  const offlineChartData = buildChartBuckets(approvedOffline, dateFilter, customStartDate, customEndDate, (r) => Number(r.amount || 0));
+
+  // 3. Bank Payouts (Success)
+  const successPayouts = fPayouts.filter((p) => p.status === 'success');
+  const payoutSuccessCount = dbSummary?.viaRpc ? Number(dbSummary.payout?.success_count || 0) : successPayouts.length;
+  const payoutSuccessTotal = dbSummary?.viaRpc ? Number(dbSummary.payout?.success_amount || 0) : successPayouts.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+  const payoutChargeTotal = dbSummary?.viaRpc ? Number(dbSummary.payout?.charge_total || 0) : successPayouts.reduce((sum, p) => sum + Number(p.user_charge || 0), 0);
+  const payoutChartData = buildChartBuckets(
+    successPayouts,
+    dateFilter,
+    customStartDate,
+    customEndDate,
+    (p) => Number(p.amount || 0),
+    (p) => Number(p.user_charge || 0)
+  );
+
+  // 4. Bank Verification / Penny Drop (Success)
+  const successVerifies = fVerifies.filter((v) => v.status === 'success');
+  const verifySuccessCount = dbSummary?.viaRpc ? Number(dbSummary.verify?.success_count || 0) : successVerifies.length;
+  const failedVerifiesCount = dbSummary?.viaRpc ? Number(dbSummary.verify?.failed_count || 0) : fVerifies.filter((v) => v.status !== 'success').length;
+  const verifyChargeTotal = dbSummary?.viaRpc ? Number(dbSummary.verify?.fee_total || 0) : successVerifies.reduce((sum, v) => sum + Number(v.user_charge_deducted || 0), 0);
+
+  // 5. 8-Bank CC Bill Pay (Success)
+  const successCCBills = fCcBills.filter((c) => c.status === 'success');
+  const ccSuccessCount = dbSummary?.viaRpc ? Number(dbSummary.cc_bill?.success_count || 0) : successCCBills.length;
+  const ccBillTotal = dbSummary?.viaRpc ? Number(dbSummary.cc_bill?.success_amount || 0) : successCCBills.reduce((sum, c) => sum + Number(c.amount || 0), 0);
+  const ccChargeTotal = dbSummary?.viaRpc ? Number(dbSummary.cc_bill?.charge_total || 0) : successCCBills.reduce((sum, c) => sum + Number(c.user_charge || 0), 0);
+  const ccChartData = buildChartBuckets(successCCBills, dateFilter, customStartDate, customEndDate, (c) => Number(c.amount || 0));
+
+  // 6. Live Bill Payment / BBPS (Success)
+  const successLiveBills = fLiveBills.filter((b) => String(b.status || '').toUpperCase() === 'SUCCESS');
+  const liveBillSuccessCount = dbSummary?.viaRpc ? Number(dbSummary.live_bill?.success_count || 0) : successLiveBills.length;
+  const liveBillTotal = dbSummary?.viaRpc ? Number(dbSummary.live_bill?.success_amount || 0) : successLiveBills.reduce((sum, b) => sum + Number(b.amount || 0), 0);
+  const liveBillChargeTotal = dbSummary?.viaRpc ? Number(dbSummary.live_bill?.charge_total || 0) : successLiveBills.reduce((sum, b) => sum + Number(b.charge_amount || 0), 0);
+  const liveBillChartData = buildChartBuckets(successLiveBills, dateFilter, customStartDate, customEndDate, (b) => Number(b.amount || 0));
+
+  // Grand Totals across all 6 Services
+  const totalChargesAll = Number(
+    (qrChargeTotal + offlineChargeTotal + payoutChargeTotal + verifyChargeTotal + ccChargeTotal + liveBillChargeTotal).toFixed(2)
+  );
+  const totalVolumeAll = Number(
+    (qrApprovedTotal + offlineApprovedTotal + payoutSuccessTotal + ccBillTotal + liveBillTotal).toFixed(2)
+  );
+  const totalSuccessCountAll =
+    qrApprovedCount +
+    offlineApprovedCount +
+    payoutSuccessCount +
+    verifySuccessCount +
+    ccSuccessCount +
+    liveBillSuccessCount;
+
+  const chargeSegments = [
+    { label: 'QR', val: qrChargeTotal, color: '#10b981' },
+    { label: 'Offline Bill', val: offlineChargeTotal, color: '#f59e0b' },
+    { label: 'Payout', val: payoutChargeTotal, color: '#38bdf8' },
+    { label: 'Penny Drop', val: verifyChargeTotal, color: '#a855f7' },
+    { label: 'CC Bill', val: ccChargeTotal, color: '#f43f5e' },
+    { label: 'Live Bill', val: liveBillChargeTotal, color: '#6366f1' }
+  ];
+
+  const handleCardNavigate = (tab) => {
+    if (onNavigateTab) onNavigateTab(tab);
+  };
+
+  return (
+    <div className="dashboard-container" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+      {/* Page Header */}
+      <div className="page-header" style={{ marginBottom: 0 }}>
+        <div>
+          <h1 className="page-title">Admin Dashboard Overview</h1>
+          <p className="page-subtitle">
+            Real-time analytics across QR, Offline Bill, Bank Payout, Penny Drop, CC Bill &amp; Live BBPS
+          </p>
+        </div>
+        <button className="btn-secondary" onClick={() => loadMetrics(false)} disabled={loading} style={{ width: 'auto' }}>
+          <RefreshCw size={16} className={loading ? 'spin' : ''} />
+          Refresh
+        </button>
+      </div>
+
+      {/* Real-Time Date Filter + 6 Service Cards */}
+      <div className="glass-card" style={{ padding: '1.6rem', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '1rem' }}>
+          <div>
+            <h3 style={{ fontSize: '1.1rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.5rem', margin: 0 }}>
+              <TrendingUp size={18} style={{ color: 'var(--accent-cyan)' }} />
+              Service-Wise Revenue &amp; Volume Analytics (6 Cards)
+            </h3>
+            <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+              Click any card to open full transaction history • Filter updates all counts &amp; charts live
+            </p>
+          </div>
+
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+            <Calendar size={15} style={{ color: 'var(--accent-cyan)' }} />
+            <select
+              className="form-input no-icon"
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
+              style={{ width: 'auto', padding: '0.45rem 0.75rem', fontSize: '0.82rem', cursor: 'pointer', fontWeight: 700, height: 'auto' }}
+            >
+              <option value="TODAY">Today</option>
+              <option value="YESTERDAY">Yesterday</option>
+              <option value="LAST_7_DAYS">Last 7 Days</option>
+              <option value="LAST_30_DAYS">Last 30 Days</option>
+              <option value="THIS_MONTH">This Month</option>
+              <option value="LAST_MONTH">Last Month</option>
+              <option value="ALL_TIME">All Time</option>
+              <option value="CUSTOM">Custom Date Range</option>
+            </select>
+          </div>
+        </div>
+
+        {dateFilter === 'CUSTOM' && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', alignItems: 'center', padding: '0.75rem 1rem', borderRadius: '10px', background: 'rgba(15, 23, 42, 0.6)', border: '1px solid var(--border-color)' }}>
+            <Calendar size={16} style={{ color: 'var(--accent-cyan)' }} />
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.78rem' }}>
+              <span style={{ color: 'var(--text-muted)' }}>From:</span>
+              <input
+                type="date"
+                className="form-input"
+                value={customStartDate}
+                onChange={(e) => setCustomStartDate(e.target.value)}
+                style={{ padding: '0.3rem 0.6rem', fontSize: '0.78rem', width: 'auto' }}
+              />
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.78rem' }}>
+              <span style={{ color: 'var(--text-muted)' }}>To:</span>
+              <input
+                type="date"
+                className="form-input"
+                value={customEndDate}
+                onChange={(e) => setCustomEndDate(e.target.value)}
+                style={{ padding: '0.3rem 0.6rem', fontSize: '0.78rem', width: 'auto' }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Combined Grand Summary Strip */}
+        <div style={{ padding: '0.85rem 1.15rem', borderRadius: '14px', background: 'rgba(15, 23, 42, 0.65)', border: '1px solid var(--border-color)', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
+          <div style={{ padding: '0.45rem 0.9rem', borderRadius: '10px', background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.35)', fontSize: '0.82rem', fontWeight: 700, color: 'var(--accent-amber)' }}>
+            Total Charges (All 6): <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 900 }}>₹{totalChargesAll.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+          </div>
+          <span
+            onClick={onNavigateToUsers}
+            style={{ cursor: 'pointer', fontSize: '0.75rem', fontWeight: 700, color: '#c084fc' }}
+          >
+            {registeredCount || 0} Registered Users →
+          </span>
+        </div>
+
+        {/* 6 Service Cards Grid (3 Cards Per Row) */}
+        <div className="grid-cards-3">
+          {/* Card 1: QR Payment (Approved) */}
+          <div
+            onClick={() => handleCardNavigate('qr-requests')}
+            style={{ cursor: 'pointer', background: 'rgba(0,0,0,0.34)', padding: '1.25rem', borderRadius: '16px', border: '1px solid var(--border-color)', borderLeft: '4px solid var(--accent-emerald)', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#fff', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <QrCode size={17} style={{ color: 'var(--accent-emerald)' }} />
+                1. QR Approved Payment
+              </span>
+              <span style={{ fontSize: '0.72rem', fontWeight: 800, padding: '3px 9px', borderRadius: '999px', background: 'rgba(16, 185, 129, 0.15)', color: 'var(--accent-emerald)' }}>
+                {qrApprovedCount} Approved
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem' }}>
+              <div>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Total Approved Amount</div>
+                <div style={{ fontSize: '1.45rem', fontWeight: 900, color: 'var(--accent-emerald)', fontFamily: 'var(--font-mono)' }}>
+                  ₹{qrApprovedTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>QR Charge Collected</div>
+                <div style={{ fontSize: '0.9rem', color: 'var(--accent-amber)', fontWeight: 800, fontFamily: 'var(--font-mono)' }}>
+                  ₹{qrChargeTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </div>
+              </div>
+            </div>
+
+            <WaveAreaChart data={qrChartData} color="#10b981" gradId="adminQrWave" />
+          </div>
+
+          {/* Card 2: Offline Bill Pay (Approved) */}
+          <div
+            onClick={() => handleCardNavigate('offline-requests')}
+            style={{ cursor: 'pointer', background: 'rgba(0,0,0,0.34)', padding: '1.25rem', borderRadius: '16px', border: '1px solid var(--border-color)', borderLeft: '4px solid var(--accent-amber)', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#fff', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <Building2 size={17} style={{ color: 'var(--accent-amber)' }} />
+                2. Offline Bill Pay
+              </span>
+              <span style={{ fontSize: '0.72rem', fontWeight: 800, padding: '3px 9px', borderRadius: '999px', background: 'rgba(245, 158, 11, 0.15)', color: 'var(--accent-amber)' }}>
+                {offlineApprovedCount} Approved
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem' }}>
+              <div>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Approved Total Amount</div>
+                <div style={{ fontSize: '1.45rem', fontWeight: 900, color: '#fbbf24', fontFamily: 'var(--font-mono)' }}>
+                  ₹{offlineApprovedTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Bill Charge Collected</div>
+                <div style={{ fontSize: '0.9rem', color: 'var(--accent-amber)', fontWeight: 800, fontFamily: 'var(--font-mono)' }}>
+                  ₹{offlineChargeTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </div>
+              </div>
+            </div>
+
+            <HalfDonutSparklineChart
+              data={offlineChartData}
+              submittedCount={offlineSubmittedCount}
+              approvedCount={offlineApprovedCount}
+              pendingCount={pendingOfflineCount}
+              rejectedCount={rejectedOfflineCount}
+            />
+          </div>
+
+          {/* Card 3: Bank Payout (Success) */}
+          <div
+            onClick={() => handleCardNavigate('payout-transactions')}
+            style={{ cursor: 'pointer', background: 'rgba(0,0,0,0.34)', padding: '1.25rem', borderRadius: '16px', border: '1px solid var(--border-color)', borderLeft: '4px solid #38bdf8', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#fff', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <Send size={17} style={{ color: '#38bdf8' }} />
+                3. Bank Payout
+              </span>
+              <span style={{ fontSize: '0.72rem', fontWeight: 800, padding: '3px 9px', borderRadius: '999px', background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8' }}>
+                {payoutSuccessCount} Success
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem' }}>
+              <div>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Payout Success Volume</div>
+                <div style={{ fontSize: '1.45rem', fontWeight: 900, color: '#38bdf8', fontFamily: 'var(--font-mono)' }}>
+                  ₹{payoutSuccessTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Payout Charge Collected</div>
+                <div style={{ fontSize: '0.9rem', color: 'var(--accent-amber)', fontWeight: 800, fontFamily: 'var(--font-mono)' }}>
+                  ₹{payoutChargeTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </div>
+              </div>
+            </div>
+
+            <ComboBarLineChart data={payoutChartData} barColor="#0284c7" lineColor="#f59e0b" />
+          </div>
+
+          {/* Card 4: Bank Verify (Penny Drop) */}
+          <div
+            onClick={() => handleCardNavigate('verification-history')}
+            style={{ cursor: 'pointer', background: 'rgba(0,0,0,0.34)', padding: '1.25rem', borderRadius: '16px', border: '1px solid var(--border-color)', borderLeft: '4px solid #a855f7', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#fff', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <ShieldCheck size={17} style={{ color: '#a855f7' }} />
+                4. Bank Verify (Penny Drop)
+              </span>
+              <span style={{ fontSize: '0.72rem', fontWeight: 800, padding: '3px 9px', borderRadius: '999px', background: 'rgba(168, 85, 247, 0.18)', color: '#c084fc' }}>
+                {verifySuccessCount} Verified
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem' }}>
+              <div>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Verification Charge Collected</div>
+                <div style={{ fontSize: '1.45rem', fontWeight: 900, color: '#c084fc', fontFamily: 'var(--font-mono)' }}>
+                  ₹{verifyChargeTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Verified Count</div>
+                <div style={{ fontSize: '0.9rem', color: 'var(--accent-emerald)', fontWeight: 800, fontFamily: 'var(--font-mono)' }}>
+                  {verifySuccessCount} Done ({failedVerifiesCount} Fail)
+                </div>
+              </div>
+            </div>
+
+            <DonutGaugeChart
+              successCount={verifySuccessCount}
+              failedCount={failedVerifiesCount}
+              totalFee={verifyChargeTotal}
+            />
+          </div>
+
+          {/* Card 5: 8-Bank CC Bill Pay (Success) */}
+          <div
+            onClick={() => handleCardNavigate('cc-bill-transactions')}
+            style={{ cursor: 'pointer', background: 'rgba(0,0,0,0.34)', padding: '1.25rem', borderRadius: '16px', border: '1px solid var(--border-color)', borderLeft: '4px solid #f43f5e', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#fff', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <CreditCard size={17} style={{ color: '#f43f5e' }} />
+                5. CC Bill Pay (8 Banks)
+              </span>
+              <span style={{ fontSize: '0.72rem', fontWeight: 800, padding: '3px 9px', borderRadius: '999px', background: 'rgba(244, 63, 94, 0.18)', color: '#fb7185' }}>
+                {ccSuccessCount} Success
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem' }}>
+              <div>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Successful CC Volume</div>
+                <div style={{ fontSize: '1.45rem', fontWeight: 900, color: '#fb7185', fontFamily: 'var(--font-mono)' }}>
+                  ₹{ccBillTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>CC Charges Collected</div>
+                <div style={{ fontSize: '0.9rem', color: 'var(--accent-amber)', fontWeight: 800, fontFamily: 'var(--font-mono)' }}>
+                  ₹{ccChargeTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </div>
+              </div>
+            </div>
+
+            <WaveAreaChart data={ccChartData} color="#f43f5e" gradId="adminCcWave" />
+          </div>
+
+          {/* Card 6: Live Bill Payment / BBPS (Success) */}
+          <div
+            onClick={() => handleCardNavigate('bill-transactions')}
+            style={{ cursor: 'pointer', background: 'rgba(0,0,0,0.34)', padding: '1.25rem', borderRadius: '16px', border: '1px solid var(--border-color)', borderLeft: '4px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '0.85rem', fontWeight: 800, color: '#fff', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <Receipt size={17} style={{ color: '#818cf8' }} />
+                6. Live Bill Payment (BBPS)
+              </span>
+              <span style={{ fontSize: '0.72rem', fontWeight: 800, padding: '3px 9px', borderRadius: '999px', background: 'rgba(99, 102, 241, 0.18)', color: '#818cf8' }}>
+                {liveBillSuccessCount} Success
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem' }}>
+              <div>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Total Bill Payment Volume</div>
+                <div style={{ fontSize: '1.45rem', fontWeight: 900, color: '#818cf8', fontFamily: 'var(--font-mono)' }}>
+                  ₹{liveBillTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </div>
+              </div>
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>Bill Charge Collected</div>
+                <div style={{ fontSize: '0.9rem', color: 'var(--accent-amber)', fontWeight: 800, fontFamily: 'var(--font-mono)' }}>
+                  ₹{liveBillChargeTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                </div>
+              </div>
+            </div>
+
+            <VerticalBarChart data={liveBillChartData} color="#6366f1" highlightColor="#38bdf8" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
