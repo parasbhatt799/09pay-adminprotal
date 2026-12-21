@@ -16,10 +16,29 @@ import {
 } from '../lib/supabase';
 import { PaginationBar } from './PaginationBar';
 import { DateRangeSelect, CustomDateRangeBar } from './DateRangeFilterDropdown';
+import { getCache, setCache, makeCacheKey } from '../lib/queryCache';
+
+const DEFAULT_VERIFY_SUMMARY = {
+  total_count: 0,
+  success_count: 0,
+  failed_count: 0,
+  user_fee_total: 0,
+  api_fee_total: 0
+};
 
 export function AdminVerificationRequests() {
-  const [verifications, setVerifications] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const initialCache = getCache(
+    makeCacheKey('admin_verifications', {
+      page: 1,
+      status: 'all',
+      search: '',
+      dateFilter: 'ALL_TIME',
+      customStart: '',
+      customEnd: ''
+    })
+  );
+  const [verifications, setVerifications] = useState(() => initialCache?.rows || []);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -28,14 +47,8 @@ export function AdminVerificationRequests() {
   const [customEndDate, setCustomEndDate] = useState('');
   const [page, setPage] = useState(1);
   const pageSize = 25;
-  const [totalCount, setTotalCount] = useState(0);
-  const [summaryStats, setSummaryStats] = useState({
-    total_count: 0,
-    success_count: 0,
-    failed_count: 0,
-    user_fee_total: 0,
-    api_fee_total: 0
-  });
+  const [totalCount, setTotalCount] = useState(() => Number(initialCache?.totalCount || 0));
+  const [summaryStats, setSummaryStats] = useState(() => initialCache?.summaryStats || DEFAULT_VERIFY_SUMMARY);
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
@@ -48,7 +61,23 @@ export function AdminVerificationRequests() {
 
   const loadData = async (showLoading = false) => {
     try {
-      if (showLoading) setLoading(true);
+      const key = makeCacheKey('admin_verifications', {
+        page,
+        status: statusFilter,
+        search: debouncedSearch,
+        dateFilter,
+        customStart: customStartDate,
+        customEnd: customEndDate
+      });
+      const cached = getCache(key);
+      if (cached) {
+        setVerifications(cached.rows || []);
+        setTotalCount(Number(cached.totalCount || 0));
+        if (cached.summaryStats) setSummaryStats(cached.summaryStats);
+        setLoading(false);
+      } else if (showLoading) {
+        setLoading(true);
+      }
       setErrorMsg('');
       const [pageRes, statsRes] = await Promise.all([
         fetchVerificationsPaginated({
@@ -68,9 +97,16 @@ export function AdminVerificationRequests() {
           customEnd: customEndDate
         })
       ]);
-      setVerifications(pageRes?.rows || []);
-      setTotalCount(Number(pageRes?.totalCount || 0));
+      const nextRows = pageRes?.rows || [];
+      const nextTotal = Number(pageRes?.totalCount || 0);
+      setVerifications(nextRows);
+      setTotalCount(nextTotal);
       if (statsRes) setSummaryStats(statsRes);
+      setCache(key, {
+        rows: nextRows,
+        totalCount: nextTotal,
+        summaryStats: statsRes || null
+      });
     } catch (err) {
       setErrorMsg('Failed to load bank verification history.');
     } finally {

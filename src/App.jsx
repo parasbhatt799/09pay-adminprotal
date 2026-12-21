@@ -45,6 +45,12 @@ import {
   fetchAllServiceVisibility,
   supabase
 } from './lib/supabase';
+import { clearAllCache } from './lib/queryCache';
+import {
+  prefetchAdminWorkspace,
+  prefetchUserWorkspace,
+  cancelWorkspacePrefetch
+} from './lib/prefetch';
 
 const isTabAllowedForServices = (tab, flags) => {
   if (!flags) return true;
@@ -220,7 +226,21 @@ export function App() {
     };
   }, [activeTab, currentUser, serviceVisibility]);
 
+  useEffect(() => {
+    if (!currentUser?.id) {
+      cancelWorkspacePrefetch();
+      return;
+    }
+    if (currentUser.role === 'admin') {
+      prefetchAdminWorkspace();
+    } else if (currentUser.role === 'user') {
+      prefetchUserWorkspace(currentUser.id);
+    }
+    return () => cancelWorkspacePrefetch();
+  }, [currentUser?.id, currentUser?.role]);
+
   const handleLoginSuccess = (user) => {
+    clearAllCache();
     saveUserSession(user);
     setCurrentUser(user);
     const initialRoute = getInitialTab();
@@ -228,6 +248,8 @@ export function App() {
   };
 
   const handleLogout = () => {
+    cancelWorkspacePrefetch();
+    clearAllCache();
     clearUserSession();
     setCurrentUser(null);
     setActiveTab('dashboard');

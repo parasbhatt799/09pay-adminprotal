@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { dedupeRequest, getCache, setCache } from './queryCache';
 
 // Read Environment Variables for Supabase
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
@@ -776,47 +777,51 @@ export const clearUserSession = () => {
 export const fetchQRCodes = async () => {
   checkConnection();
 
-  let list = [];
-  try {
-    const { data, error } = await supabase
-      .from('qr_codes')
-      .select('*')
-      .order('created_at', { ascending: false });
+  return dedupeRequest('fetch_qr_codes', async () => {
+    let list = [];
+    try {
+      const { data, error } = await supabase
+        .from('qr_codes')
+        .select('*')
+        .order('created_at', { ascending: false });
 
-    if (!error && data) {
-      list = data;
-    }
-  } catch (e) {
-    console.warn('Error fetching QR codes from DB:', e);
-  }
-
-  // Merge with local toggle status cache
-  try {
-    const stored = localStorage.getItem('09pay_qr_codes');
-    if (stored) {
-      const localList = JSON.parse(stored);
-      const localMap = new Map();
-      localList.forEach((item) => localMap.set(String(item.id), item));
-
-      if (list.length === 0) {
-        list = localList;
-      } else {
-        list = list.map((item) => {
-          const local = localMap.get(String(item.id));
-          if (local && local.is_enabled !== undefined) {
-            return { ...item, is_enabled: local.is_enabled, status: local.status || (local.is_enabled ? 'active' : 'inactive') };
-          }
-          return { ...item, is_enabled: item.is_enabled !== false, status: item.status || 'active' };
-        });
+      if (!error && data) {
+        list = data;
       }
+    } catch (e) {
+      console.warn('Error fetching QR codes from DB:', e);
     }
-  } catch (e) {}
 
-  try {
-    localStorage.setItem('09pay_qr_codes', JSON.stringify(list));
-  } catch (e) {}
+    // Merge with local toggle status cache
+    try {
+      const stored = localStorage.getItem('09pay_qr_codes');
+      if (stored) {
+        const localList = JSON.parse(stored);
+        const localMap = new Map();
+        localList.forEach((item) => localMap.set(String(item.id), item));
 
-  return list;
+        if (list.length === 0) {
+          list = localList;
+        } else {
+          list = list.map((item) => {
+            const local = localMap.get(String(item.id));
+            if (local && local.is_enabled !== undefined) {
+              return { ...item, is_enabled: local.is_enabled, status: local.status || (local.is_enabled ? 'active' : 'inactive') };
+            }
+            return { ...item, is_enabled: item.is_enabled !== false, status: item.status || 'active' };
+          });
+        }
+      }
+    } catch (e) {}
+
+    setCache('qr_codes', list);
+
+    try {
+      localStorage.setItem('09pay_qr_codes', JSON.stringify(list));
+    } catch (e) {}
+
+    return list;
+  });
 };
 
 export const createQRCode = async ({ qrName, upiId, mobileNumber, qrPercent, qrImageUrl, qrType = 'instant' }) => {
@@ -858,6 +863,11 @@ export const createQRCode = async ({ qrName, upiId, mobileNumber, qrPercent, qrI
 
   const savedItem = data?.[0] || { id: 'qr-' + Date.now(), ...newQrObj, created_at: new Date().toISOString() };
 
+  const cachedList = getCache('qr_codes');
+  if (Array.isArray(cachedList)) {
+    setCache('qr_codes', [savedItem, ...cachedList]);
+  }
+
   try {
     const stored = localStorage.getItem('09pay_qr_codes');
     const existing = stored ? JSON.parse(stored) : [];
@@ -882,6 +892,16 @@ export const toggleQRCodeStatus = async (id, isEnabled) => {
     if (error) updateErr = error;
   } catch (err) {
     updateErr = err;
+  }
+
+  const cachedList = getCache('qr_codes');
+  if (Array.isArray(cachedList)) {
+    setCache(
+      'qr_codes',
+      cachedList.map((q) =>
+        String(q.id) === String(id) ? { ...q, is_enabled: isEnabled, status: newStatus } : q
+      )
+    );
   }
 
   try {
@@ -920,6 +940,14 @@ export const deleteQRCode = async (id) => {
 
   if (error) {
     console.warn('Failed to delete QR Code from DB:', error.message);
+  }
+
+  const cachedList = getCache('qr_codes');
+  if (Array.isArray(cachedList)) {
+    setCache(
+      'qr_codes',
+      cachedList.filter((q) => String(q.id) !== String(id))
+    );
   }
 
   try {

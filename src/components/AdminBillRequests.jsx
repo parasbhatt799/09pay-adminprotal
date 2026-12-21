@@ -23,10 +23,30 @@ import { checkUsePayTxnStatus } from '../lib/usepay';
 import { PaginationBar } from './PaginationBar';
 import { DateRangeSelect, CustomDateRangeBar } from './DateRangeFilterDropdown';
 import { ServiceTogglePill, ServiceToggleToast, useServiceToast } from './ServiceTogglePill';
+import { getCache, setCache, makeCacheKey } from '../lib/queryCache';
+
+const DEFAULT_LIVE_BILL_SUMMARY = {
+  total_count: 0,
+  success_count: 0,
+  pending_count: 0,
+  failed_count: 0,
+  success_amount: 0,
+  charge_total: 0
+};
 
 export function AdminBillRequests() {
-  const [bills, setBills] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const initialCache = getCache(
+    makeCacheKey('admin_live_bills', {
+      page: 1,
+      status: 'all',
+      search: '',
+      dateFilter: 'ALL_TIME',
+      customStart: '',
+      customEnd: ''
+    })
+  );
+  const [bills, setBills] = useState(() => initialCache?.rows || []);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -35,15 +55,8 @@ export function AdminBillRequests() {
   const [customEndDate, setCustomEndDate] = useState('');
   const [page, setPage] = useState(1);
   const pageSize = 25;
-  const [totalCount, setTotalCount] = useState(0);
-  const [summaryStats, setSummaryStats] = useState({
-    total_count: 0,
-    success_count: 0,
-    pending_count: 0,
-    failed_count: 0,
-    success_amount: 0,
-    charge_total: 0
-  });
+  const [totalCount, setTotalCount] = useState(() => Number(initialCache?.totalCount || 0));
+  const [summaryStats, setSummaryStats] = useState(() => initialCache?.summaryStats || DEFAULT_LIVE_BILL_SUMMARY);
   const [checkingId, setCheckingId] = useState(null);
   const [bannerMsg, setBannerMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -61,7 +74,24 @@ export function AdminBillRequests() {
 
   const loadData = async (showLoading = false) => {
     try {
-      if (showLoading) setLoading(true);
+      const key = makeCacheKey('admin_live_bills', {
+        page,
+        status: statusFilter,
+        search: debouncedSearch,
+        dateFilter,
+        customStart: customStartDate,
+        customEnd: customEndDate
+      });
+      const cached = getCache(key);
+      if (cached) {
+        setBills(cached.rows || []);
+        setTotalCount(Number(cached.totalCount || 0));
+        if (cached.summaryStats) setSummaryStats(cached.summaryStats);
+        if (cached.settings) setIsLiveBillOn(cached.settings.is_live_bill_enabled !== false);
+        setLoading(false);
+      } else if (showLoading) {
+        setLoading(true);
+      }
       setErrorMsg('');
       const [pageRes, statsRes, settingsRes] = await Promise.all([
         fetchLiveBillsPaginated({
@@ -82,10 +112,18 @@ export function AdminBillRequests() {
         }),
         fetchLiveBillSettings().catch(() => null)
       ]);
-      setBills(pageRes?.rows || []);
-      setTotalCount(Number(pageRes?.totalCount || 0));
+      const nextRows = pageRes?.rows || [];
+      const nextTotal = Number(pageRes?.totalCount || 0);
+      setBills(nextRows);
+      setTotalCount(nextTotal);
       if (statsRes) setSummaryStats(statsRes);
       if (settingsRes) setIsLiveBillOn(settingsRes.is_live_bill_enabled !== false);
+      setCache(key, {
+        rows: nextRows,
+        totalCount: nextTotal,
+        summaryStats: statsRes || null,
+        settings: settingsRes || null
+      });
     } catch (err) {
       setErrorMsg('Failed to load BBPS bill payment history.');
     } finally {

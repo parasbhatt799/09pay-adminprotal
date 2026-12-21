@@ -30,17 +30,19 @@ import {
   ComboBarLineChart,
   DonutGaugeChart
 } from './DashboardCharts';
+import { getCache, setCache } from '../lib/queryCache';
 
 export function AdminDashboard({ onNavigateToUsers, onNavigateTab, totalUsersCount = 0 }) {
-  const [users, setUsers] = useState([]);
-  const [qrRequests, setQrRequests] = useState([]);
-  const [offlineRequests, setOfflineRequests] = useState([]);
-  const [payouts, setPayouts] = useState([]);
-  const [verifications, setVerifications] = useState([]);
-  const [ccBills, setCcBills] = useState([]);
-  const [liveBills, setLiveBills] = useState([]);
-  const [dbSummary, setDbSummary] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const initialCache = getCache('admin_dashboard_metrics');
+  const [users, setUsers] = useState(() => initialCache?.users || []);
+  const [qrRequests, setQrRequests] = useState(() => initialCache?.qrRequests || []);
+  const [offlineRequests, setOfflineRequests] = useState(() => initialCache?.offlineRequests || []);
+  const [payouts, setPayouts] = useState(() => initialCache?.payouts || []);
+  const [verifications, setVerifications] = useState(() => initialCache?.verifications || []);
+  const [ccBills, setCcBills] = useState(() => initialCache?.ccBills || []);
+  const [liveBills, setLiveBills] = useState(() => initialCache?.liveBills || []);
+  const [dbSummary, setDbSummary] = useState(() => initialCache?.dbSummary || null);
+  const [loading, setLoading] = useState(() => !initialCache);
 
   // Real-time Date Filter (Default: Today)
   const [dateFilter, setDateFilter] = useState('TODAY');
@@ -71,13 +73,30 @@ export function AdminDashboard({ onNavigateToUsers, onNavigateTab, totalUsersCou
         loadDbSummary(dateFilter, customStartDate, customEndDate).catch(() => null)
       ]);
 
-      setUsers(Array.isArray(usersRes?.data) ? usersRes.data : []);
-      setQrRequests(qrList || []);
-      setOfflineRequests(offList || []);
-      setPayouts(payoutList || []);
-      setVerifications(verifyList || []);
-      setCcBills(ccList || []);
-      setLiveBills(billList || []);
+      const nextUsers = Array.isArray(usersRes?.data) ? usersRes.data : [];
+      const nextQr = qrList || [];
+      const nextOff = offList || [];
+      const nextPayout = payoutList || [];
+      const nextVerify = verifyList || [];
+      const nextCc = ccList || [];
+      const nextBill = billList || [];
+      setUsers(nextUsers);
+      setQrRequests(nextQr);
+      setOfflineRequests(nextOff);
+      setPayouts(nextPayout);
+      setVerifications(nextVerify);
+      setCcBills(nextCc);
+      setLiveBills(nextBill);
+      setCache('admin_dashboard_metrics', {
+        users: nextUsers,
+        qrRequests: nextQr,
+        offlineRequests: nextOff,
+        payouts: nextPayout,
+        verifications: nextVerify,
+        ccBills: nextCc,
+        liveBills: nextBill,
+        dbSummary
+      });
     } catch (e) {
       console.error('Admin dashboard metrics load error:', e);
     } finally {
@@ -90,7 +109,7 @@ export function AdminDashboard({ onNavigateToUsers, onNavigateTab, totalUsersCou
   }, [dateFilter, customStartDate, customEndDate]);
 
   useEffect(() => {
-    loadMetrics();
+    loadMetrics(Boolean(getCache('admin_dashboard_metrics')));
 
     const handleUpdate = () => loadMetrics(true);
     window.addEventListener('09pay-user-updated', handleUpdate);

@@ -21,12 +21,14 @@ import { NetworkDrilldownModal } from './NetworkDrilldownModal';
 import { EditUserModal } from './EditUserModal';
 import { AdminSwitchParentModal } from './AdminSwitchParentModal';
 import { CreateUserModal } from './CreateUserModal';
+import { getCache, setCache } from '../lib/queryCache';
 
 export function AdminNetworkCards() {
-  const [accounts, setAccounts] = useState([]);
-  const [commissionLogs, setCommissionLogs] = useState([]);
-  const [paymentRequests, setPaymentRequests] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const initialCache = getCache('admin_network_cards');
+  const [accounts, setAccounts] = useState(() => initialCache?.accounts || []);
+  const [commissionLogs, setCommissionLogs] = useState(() => initialCache?.commissionLogs || []);
+  const [paymentRequests, setPaymentRequests] = useState(() => initialCache?.paymentRequests || []);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [roleTab, setRoleTab] = useState('all'); // 'all' | 'master_distributor' | 'distributor'
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -37,15 +39,21 @@ export function AdminNetworkCards() {
 
   const loadData = async (showLoading = false) => {
     try {
-      if (showLoading) setLoading(true);
+      if (showLoading && !getCache('admin_network_cards')) setLoading(true);
       const [accs, logs, reqs] = await Promise.all([
         fetchAdminHierarchyAccounts(),
         fetchCommissionLogs(),
         fetchPaymentRequests()
       ]);
-      setAccounts(accs || []);
-      setCommissionLogs(logs || []);
-      setPaymentRequests(reqs || []);
+      const next = {
+        accounts: accs || [],
+        commissionLogs: logs || [],
+        paymentRequests: reqs || []
+      };
+      setAccounts(next.accounts);
+      setCommissionLogs(next.commissionLogs);
+      setPaymentRequests(next.paymentRequests);
+      setCache('admin_network_cards', next);
     } catch (err) {
       console.error('Error loading MD/DS network cards:', err);
     } finally {

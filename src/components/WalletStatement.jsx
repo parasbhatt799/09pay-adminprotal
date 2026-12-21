@@ -25,6 +25,19 @@ import {
 import { UserNavTabs } from './UserNavTabs';
 import { PaginationBar } from './PaginationBar';
 import { DateRangeSelect, CustomDateRangeBar } from './DateRangeFilterDropdown';
+import { getCache, setCache, makeCacheKey } from '../lib/queryCache';
+
+const DEFAULT_WALLET_SUMMARY = {
+  total_count: 0,
+  credit_count: 0,
+  credit_amount: 0,
+  debit_count: 0,
+  debit_amount: 0,
+  refund_count: 0,
+  refund_amount: 0,
+  failed_count: 0,
+  success_count: 0
+};
 
 const SERVICE_OPTIONS = [
   { value: 'ALL', label: 'All Services' },
@@ -112,20 +125,25 @@ export function WalletStatement({
 }) {
   const targetUserId = isAdmin ? null : currentUser?.id;
 
-  const [rows, setRows] = useState([]);
-  const [totalCount, setTotalCount] = useState(0);
-  const [summary, setSummary] = useState({
-    total_count: 0,
-    credit_count: 0,
-    credit_amount: 0,
-    debit_count: 0,
-    debit_amount: 0,
-    refund_count: 0,
-    refund_amount: 0,
-    failed_count: 0,
-    success_count: 0
-  });
-  const [loading, setLoading] = useState(true);
+  const initialCache = getCache(
+    makeCacheKey('wallet_statement', {
+      isAdmin: Boolean(isAdmin),
+      userId: targetUserId ?? null,
+      serviceType: 'ALL',
+      entryType: 'ALL',
+      status: 'ALL',
+      search: '',
+      dateFilter: 'ALL_TIME',
+      customStart: '',
+      customEnd: '',
+      page: 1
+    })
+  );
+
+  const [rows, setRows] = useState(() => initialCache?.rows || []);
+  const [totalCount, setTotalCount] = useState(() => Number(initialCache?.totalCount || 0));
+  const [summary, setSummary] = useState(() => initialCache?.summary || DEFAULT_WALLET_SUMMARY);
+  const [loading, setLoading] = useState(() => !initialCache);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -150,7 +168,27 @@ export function WalletStatement({
 
   const loadStatement = useCallback(async (showSpinner = true) => {
     if (!isAdmin && !targetUserId) return;
-    if (showSpinner) setLoading(true);
+    const key = makeCacheKey('wallet_statement', {
+      isAdmin: Boolean(isAdmin),
+      userId: targetUserId ?? null,
+      serviceType: serviceFilter,
+      entryType: entryFilter,
+      status: statusFilter,
+      search: debouncedSearch,
+      dateFilter,
+      customStart,
+      customEnd,
+      page
+    });
+    const cached = getCache(key);
+    if (cached) {
+      setRows(cached.rows || []);
+      setTotalCount(Number(cached.totalCount || 0));
+      if (cached.summary) setSummary(cached.summary);
+      setLoading(false);
+    } else if (showSpinner) {
+      setLoading(true);
+    }
     try {
       const params = {
         userId: targetUserId,
@@ -168,9 +206,12 @@ export function WalletStatement({
         getWalletStatementSummary(params)
       ]);
 
-      setRows(pageRes?.rows || []);
-      setTotalCount(Number(pageRes?.totalCount || 0));
+      const nextRows = pageRes?.rows || [];
+      const nextTotal = Number(pageRes?.totalCount || 0);
+      setRows(nextRows);
+      setTotalCount(nextTotal);
       if (sumRes) setSummary(sumRes);
+      setCache(key, { rows: nextRows, totalCount: nextTotal, summary: sumRes || null });
     } catch (e) {
       console.error('WalletStatement load error:', e);
     } finally {

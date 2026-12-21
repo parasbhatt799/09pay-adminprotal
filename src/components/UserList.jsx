@@ -34,33 +34,45 @@ import { CreateUserModal } from './CreateUserModal';
 import { EditUserModal } from './EditUserModal';
 import { AdminSwitchParentModal } from './AdminSwitchParentModal';
 import { PaginationBar } from './PaginationBar';
+import { getCache, setCache, makeCacheKey } from '../lib/queryCache';
 
 const USERS_PAGE_SIZE = 25;
 
+const DEFAULT_USER_SUMMARY = {
+  total_count: 0,
+  active_count: 0,
+  suspended_count: 0,
+  admin_count: 0,
+  user_count: 0,
+  distributor_count: 0,
+  md_count: 0,
+  total_wallet_balance: 0,
+  direct_user_count: 0,
+  partner_count: 0,
+  network_user_count: 0
+};
+
 export function UserList({ onUpdateUserCount, openCreateUserTrigger, setOpenCreateUserTrigger }) {
-  const [users, setUsers] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const initialCache = getCache(
+    makeCacheKey('admin_users', {
+      page: 1,
+      role: 'all',
+      status: 'all',
+      search: '',
+      ownership: 'direct_users'
+    })
+  );
+  const [users, setUsers] = useState(() => initialCache?.rows || []);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [ownershipTab, setOwnershipTab] = useState('direct_users'); // 'direct_users' | 'partners' | 'network_users' | 'all'
   const [roleFilter, setRoleFilter] = useState('all'); // 'all', 'user', 'distributor', 'master_distributor'
   const [statusFilter, setStatusFilter] = useState('all'); // 'all', 'active', 'suspended'
   const [page, setPage] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
-  const [hierarchyAccounts, setHierarchyAccounts] = useState([]);
-  const [summaryStats, setSummaryStats] = useState({
-    total_count: 0,
-    active_count: 0,
-    suspended_count: 0,
-    admin_count: 0,
-    user_count: 0,
-    distributor_count: 0,
-    md_count: 0,
-    total_wallet_balance: 0,
-    direct_user_count: 0,
-    partner_count: 0,
-    network_user_count: 0
-  });
+  const [totalCount, setTotalCount] = useState(() => Number(initialCache?.totalCount || 0));
+  const [hierarchyAccounts, setHierarchyAccounts] = useState(() => initialCache?.hierarchyAccounts || []);
+  const [summaryStats, setSummaryStats] = useState(() => initialCache?.summaryStats || DEFAULT_USER_SUMMARY);
   
   // Modals state
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -98,7 +110,23 @@ export function UserList({ onUpdateUserCount, openCreateUserTrigger, setOpenCrea
     targetOwnership = ownershipTab
   ) => {
     try {
-      if (showLoading) setLoading(true);
+      const key = makeCacheKey('admin_users', {
+        page: targetPage,
+        role: targetRole,
+        status: targetStatus,
+        search: targetSearch,
+        ownership: targetOwnership
+      });
+      const cached = getCache(key);
+      if (cached) {
+        setUsers(cached.rows || []);
+        setTotalCount(Number(cached.totalCount || 0));
+        if (cached.hierarchyAccounts) setHierarchyAccounts(cached.hierarchyAccounts);
+        if (cached.summaryStats) setSummaryStats(cached.summaryStats);
+        setLoading(false);
+      } else if (showLoading) {
+        setLoading(true);
+      }
       const [pageRes, summaryRes, allAccs] = await Promise.all([
         fetchUsersPaginated({
           role: targetRole,
@@ -111,8 +139,10 @@ export function UserList({ onUpdateUserCount, openCreateUserTrigger, setOpenCrea
         fetchUsersSummaryStats(),
         fetchAdminHierarchyAccounts().catch(() => [])
       ]);
-      setUsers(pageRes?.rows || []);
-      setTotalCount(Number(pageRes?.totalCount || 0));
+      const nextRows = pageRes?.rows || [];
+      const nextTotal = Number(pageRes?.totalCount || 0);
+      setUsers(nextRows);
+      setTotalCount(nextTotal);
       setHierarchyAccounts(allAccs || []);
       if (summaryRes) {
         setSummaryStats(summaryRes);
@@ -120,8 +150,14 @@ export function UserList({ onUpdateUserCount, openCreateUserTrigger, setOpenCrea
           onUpdateUserCount(Number(summaryRes.total_count || 0));
         }
       } else if (onUpdateUserCount) {
-        onUpdateUserCount(Number(pageRes?.totalCount || 0));
+        onUpdateUserCount(nextTotal);
       }
+      setCache(key, {
+        rows: nextRows,
+        totalCount: nextTotal,
+        summaryStats: summaryRes || null,
+        hierarchyAccounts: allAccs || []
+      });
     } catch (err) {
       console.error('Error fetching users:', err);
     } finally {

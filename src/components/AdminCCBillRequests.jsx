@@ -23,10 +23,29 @@ import { checkCCBillStatus } from '../lib/usepay';
 import { PaginationBar } from './PaginationBar';
 import { DateRangeSelect, CustomDateRangeBar } from './DateRangeFilterDropdown';
 import { ServiceTogglePill, ServiceToggleToast, useServiceToast } from './ServiceTogglePill';
+import { getCache, setCache, makeCacheKey } from '../lib/queryCache';
+
+const DEFAULT_CC_SUMMARY = {
+  total_count: 0,
+  success_count: 0,
+  pending_count: 0,
+  success_amount: 0,
+  user_charge_total: 0
+};
 
 export function AdminCCBillRequests() {
-  const [ccBills, setCcBills] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const initialCache = getCache(
+    makeCacheKey('admin_cc_bills', {
+      page: 1,
+      status: 'all',
+      search: '',
+      dateFilter: 'ALL_TIME',
+      customStart: '',
+      customEnd: ''
+    })
+  );
+  const [ccBills, setCcBills] = useState(() => initialCache?.rows || []);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -35,14 +54,8 @@ export function AdminCCBillRequests() {
   const [customEndDate, setCustomEndDate] = useState('');
   const [page, setPage] = useState(1);
   const pageSize = 25;
-  const [totalCount, setTotalCount] = useState(0);
-  const [summaryStats, setSummaryStats] = useState({
-    total_count: 0,
-    success_count: 0,
-    pending_count: 0,
-    success_amount: 0,
-    user_charge_total: 0
-  });
+  const [totalCount, setTotalCount] = useState(() => Number(initialCache?.totalCount || 0));
+  const [summaryStats, setSummaryStats] = useState(() => initialCache?.summaryStats || DEFAULT_CC_SUMMARY);
   const [checkingId, setCheckingId] = useState(null);
   const [bannerMsg, setBannerMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -61,7 +74,24 @@ export function AdminCCBillRequests() {
 
   const loadData = async (showLoading = false) => {
     try {
-      if (showLoading) setLoading(true);
+      const key = makeCacheKey('admin_cc_bills', {
+        page,
+        status: statusFilter,
+        search: debouncedSearch,
+        dateFilter,
+        customStart: customStartDate,
+        customEnd: customEndDate
+      });
+      const cached = getCache(key);
+      if (cached) {
+        setCcBills(cached.rows || []);
+        setTotalCount(Number(cached.totalCount || 0));
+        if (cached.summaryStats) setSummaryStats(cached.summaryStats);
+        if (cached.settings) setIsCCBillOn(cached.settings.is_cc_bill_enabled !== false);
+        setLoading(false);
+      } else if (showLoading) {
+        setLoading(true);
+      }
       const [pageRes, statsRes, settingsRes] = await Promise.all([
         fetchCCBillsPaginated({
           userId: null,
@@ -81,10 +111,18 @@ export function AdminCCBillRequests() {
         }),
         fetchCCBillSettings().catch(() => null)
       ]);
-      setCcBills(pageRes?.rows || []);
-      setTotalCount(Number(pageRes?.totalCount || 0));
+      const nextRows = pageRes?.rows || [];
+      const nextTotal = Number(pageRes?.totalCount || 0);
+      setCcBills(nextRows);
+      setTotalCount(nextTotal);
       if (statsRes) setSummaryStats(statsRes);
       if (settingsRes) setIsCCBillOn(settingsRes.is_cc_bill_enabled !== false);
+      setCache(key, {
+        rows: nextRows,
+        totalCount: nextTotal,
+        summaryStats: statsRes || null,
+        settings: settingsRes || null
+      });
     } catch (err) {
       setErrorMsg('Failed to load CC Bill transactions.');
     } finally {

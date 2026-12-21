@@ -37,12 +37,14 @@ import {
   fetchCCBillChargeSlabs,
   saveCCBillChargeSlabs
 } from '../lib/supabase';
+import { getCache, setCache } from '../lib/queryCache';
 
 export function AdminBankAndSlabManager() {
-  const [banks, setBanks] = useState([]);
-  const [slabs, setSlabs] = useState([]);
-  const [rejectionReasons, setRejectionReasons] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const initialCache = getCache('admin_bank_slabs');
+  const [banks, setBanks] = useState(() => initialCache?.banks || []);
+  const [slabs, setSlabs] = useState(() => initialCache?.slabs || []);
+  const [rejectionReasons, setRejectionReasons] = useState(() => initialCache?.rejectionReasons || []);
+  const [loading, setLoading] = useState(() => !initialCache);
 
   // New Bank Input
   const [newBankName, setNewBankName] = useState('');
@@ -55,12 +57,12 @@ export function AdminBankAndSlabManager() {
   const [slabSubmitting, setSlabSubmitting] = useState(false);
 
   // Payout Settings & Payout Charge Slabs
-  const [payoutSettings, setPayoutSettings] = useState({ verify_account_charge: 3, is_payout_enabled: true });
-  const [verifyChargeInput, setVerifyChargeInput] = useState('3');
-  const [payoutEnabledInput, setPayoutEnabledInput] = useState(true);
+  const [payoutSettings, setPayoutSettings] = useState(() => initialCache?.payoutSettings || { verify_account_charge: 3, is_payout_enabled: true });
+  const [verifyChargeInput, setVerifyChargeInput] = useState(() => String(initialCache?.payoutSettings?.verify_account_charge ?? 3));
+  const [payoutEnabledInput, setPayoutEnabledInput] = useState(() => initialCache?.payoutSettings?.is_payout_enabled !== false);
   const [savingPayoutSettings, setSavingPayoutSettings] = useState(false);
 
-  const [payoutSlabs, setPayoutSlabs] = useState([]);
+  const [payoutSlabs, setPayoutSlabs] = useState(() => initialCache?.payoutSlabs || []);
   const [pMinAmt, setPMinAmt] = useState('');
   const [pMaxAmt, setPMaxAmt] = useState('');
   const [pChargeType, setPChargeType] = useState('flat');
@@ -68,9 +70,9 @@ export function AdminBankAndSlabManager() {
   const [payoutSlabSubmitting, setPayoutSlabSubmitting] = useState(false);
 
   // CC Bill Pay (8 Banks) Settings & Dynamic Charge Slabs
-  const [ccEnabledInput, setCcEnabledInput] = useState(true);
+  const [ccEnabledInput, setCcEnabledInput] = useState(() => initialCache?.ccSettings?.is_cc_bill_enabled !== false);
   const [savingCcSettings, setSavingCcSettings] = useState(false);
-  const [ccSlabs, setCcSlabs] = useState([]);
+  const [ccSlabs, setCcSlabs] = useState(() => initialCache?.ccSlabs || []);
   const [ccMinAmt, setCcMinAmt] = useState('');
   const [ccMaxAmt, setCcMaxAmt] = useState('');
   const [ccChargeType, setCcChargeType] = useState('flat');
@@ -85,9 +87,9 @@ export function AdminBankAndSlabManager() {
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
-  const loadManagerData = async () => {
+  const loadManagerData = async (showSpinner = false) => {
     try {
-      setLoading(true);
+      if (showSpinner && !getCache('admin_bank_slabs')) setLoading(true);
       setErrorMsg('');
       const [bankList, slabList, reasonsList, pSettings, pSlabs, cSettings, cSlabs] = await Promise.all([
         fetchBankList(),
@@ -111,6 +113,15 @@ export function AdminBankAndSlabManager() {
         setCcEnabledInput(cSettings.is_cc_bill_enabled !== false);
       }
       setCcSlabs(cSlabs || []);
+      setCache('admin_bank_slabs', {
+        banks: bankList || [],
+        slabs: slabList || [],
+        rejectionReasons: reasonsList || [],
+        payoutSettings: pSettings || null,
+        payoutSlabs: pSlabs || [],
+        ccSettings: cSettings || null,
+        ccSlabs: cSlabs || []
+      });
     } catch (err) {
       setErrorMsg('Failed to load configuration.');
     } finally {
@@ -119,7 +130,7 @@ export function AdminBankAndSlabManager() {
   };
 
   useEffect(() => {
-    loadManagerData();
+    loadManagerData(!getCache('admin_bank_slabs'));
   }, []);
 
   const handleAddReason = async (category, reasonText, setTextSetter) => {

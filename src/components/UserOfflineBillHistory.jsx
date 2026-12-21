@@ -30,28 +30,44 @@ import {
 import { UserNavTabs, UserHistorySubTabs } from './UserNavTabs';
 import { PaginationBar } from './PaginationBar';
 import { DateRangeSelect, CustomDateRangeBar } from './DateRangeFilterDropdown';
+import { getCache, setCache, makeCacheKey } from '../lib/queryCache';
+
+const DEFAULT_USER_OFFLINE_SUMMARY = {
+  total_count: 0,
+  pending_count: 0,
+  approved_count: 0,
+  rejected_count: 0,
+  pending_amount: 0,
+  approved_amount: 0,
+  rejected_amount: 0,
+  approved_charge_total: 0
+};
 
 export function UserOfflineBillHistory({ currentUser, activeTab = 'history-offline', onNavigateTab, onLogout }) {
-  const [requests, setRequests] = useState([]);
+  const initialCache = currentUser?.id
+    ? getCache(
+        makeCacheKey('user_offline_bills', {
+          userId: currentUser.id,
+          page: 1,
+          status: 'ALL',
+          search: '',
+          dateFilter: 'ALL_TIME',
+          customStart: '',
+          customEnd: ''
+        })
+      )
+    : null;
+  const [requests, setRequests] = useState(() => initialCache?.rows || []);
   const [profile, setProfile] = useState(currentUser);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [searchTerm, setSearchTerm] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [expandedReasonId, setExpandedReasonId] = useState(null);
   const [page, setPage] = useState(1);
   const pageSize = 20;
-  const [totalCount, setTotalCount] = useState(0);
-  const [summaryStats, setSummaryStats] = useState({
-    total_count: 0,
-    pending_count: 0,
-    approved_count: 0,
-    rejected_count: 0,
-    pending_amount: 0,
-    approved_amount: 0,
-    rejected_amount: 0,
-    approved_charge_total: 0
-  });
+  const [totalCount, setTotalCount] = useState(() => Number(initialCache?.totalCount || 0));
+  const [summaryStats, setSummaryStats] = useState(() => initialCache?.summaryStats || DEFAULT_USER_OFFLINE_SUMMARY);
 
   // Date Filter State
   const [dateFilter, setDateFilter] = useState('ALL_TIME');
@@ -72,8 +88,25 @@ export function UserOfflineBillHistory({ currentUser, activeTab = 'history-offli
 
   const loadData = async (showLoading = false) => {
     try {
-      if (showLoading) setLoading(true);
       if (currentUser?.id) {
+        const key = makeCacheKey('user_offline_bills', {
+          userId: currentUser.id,
+          page,
+          status: statusFilter,
+          search: debouncedSearch,
+          dateFilter,
+          customStart: customStartDate,
+          customEnd: customEndDate
+        });
+        const cached = getCache(key);
+        if (cached) {
+          setRequests(cached.rows || []);
+          setTotalCount(Number(cached.totalCount || 0));
+          if (cached.summaryStats) setSummaryStats(cached.summaryStats);
+          setLoading(false);
+        } else if (showLoading) {
+          setLoading(true);
+        }
         const [prof, pageRes, statsRes] = await Promise.all([
           fetchUserProfile(currentUser.id).catch(() => null),
           fetchOfflineBillsPaginated({
@@ -94,9 +127,12 @@ export function UserOfflineBillHistory({ currentUser, activeTab = 'history-offli
           })
         ]);
         if (prof) setProfile(prof);
-        setRequests(pageRes?.rows || []);
-        setTotalCount(Number(pageRes?.totalCount || 0));
+        const nextRows = pageRes?.rows || [];
+        const nextTotal = Number(pageRes?.totalCount || 0);
+        setRequests(nextRows);
+        setTotalCount(nextTotal);
         if (statsRes) setSummaryStats(statsRes);
+        setCache(key, { rows: nextRows, totalCount: nextTotal, summaryStats: statsRes || null });
       }
     } catch (err) {
       console.error('Error loading offline bill history:', err);

@@ -14,9 +14,36 @@ import {
 import InteractiveImageModal from './InteractiveImageModal';
 import { RejectionModal } from './RejectionModal';
 import { DateRangeSelect, CustomDateRangeBar } from './DateRangeFilterDropdown';
+import { getCache, setCache, makeCacheKey } from '../lib/queryCache';
+
+const DEFAULT_QR_SUMMARY = {
+  total_count: 0,
+  pending_count: 0,
+  approved_count: 0,
+  rejected_count: 0,
+  pending_amount: 0,
+  approved_amount: 0,
+  instant_count: 0,
+  t1_count: 0,
+  t1_holding_count: 0,
+  t1_holding_amount: 0,
+  approved_charge_total: 0
+};
 
 export function AdminQRRequests() {
+  const initialCache = getCache(
+    makeCacheKey('admin_qr_requests', {
+      page: 1,
+      status: 'all',
+      qrType: 'all',
+      search: '',
+      dateFilter: 'ALL_TIME',
+      customStart: '',
+      customEnd: ''
+    })
+  );
   const [requests, setRequests] = useState(() => {
+    if (Array.isArray(initialCache?.rows)) return initialCache.rows;
     try {
       const stored = localStorage.getItem('09pay_payment_requests');
       return stored ? JSON.parse(stored) : [];
@@ -24,10 +51,10 @@ export function AdminQRRequests() {
       return [];
     }
   });
-  const [users, setUsers] = useState([]);
-  const [commissionLogs, setCommissionLogs] = useState([]);
+  const [users, setUsers] = useState(() => initialCache?.users || []);
+  const [commissionLogs, setCommissionLogs] = useState(() => initialCache?.commissionLogs || []);
   const [expandedReasonId, setExpandedReasonId] = useState(null);
-  const [loading, setLoading] = useState(() => requests.length === 0);
+  const [loading, setLoading] = useState(() => !initialCache && requests.length === 0);
   const [processingId, setProcessingId] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -38,20 +65,8 @@ export function AdminQRRequests() {
   const [customEndDate, setCustomEndDate] = useState('');
   const [page, setPage] = useState(1);
   const pageSize = 25;
-  const [totalCount, setTotalCount] = useState(0);
-  const [summaryStats, setSummaryStats] = useState({
-    total_count: 0,
-    pending_count: 0,
-    approved_count: 0,
-    rejected_count: 0,
-    pending_amount: 0,
-    approved_amount: 0,
-    instant_count: 0,
-    t1_count: 0,
-    t1_holding_count: 0,
-    t1_holding_amount: 0,
-    approved_charge_total: 0
-  });
+  const [totalCount, setTotalCount] = useState(() => Number(initialCache?.totalCount || 0));
+  const [summaryStats, setSummaryStats] = useState(() => initialCache?.summaryStats || DEFAULT_QR_SUMMARY);
   const [previewImage, setPreviewImage] = useState(null);
   const [loadingProofId, setLoadingProofId] = useState(null);
   const [alertMsg, setAlertMsg] = useState(null);
@@ -78,7 +93,26 @@ export function AdminQRRequests() {
     targetCustomEnd = customEndDate
   ) => {
     try {
-      if (showLoading && requests.length === 0) setLoading(true);
+      const key = makeCacheKey('admin_qr_requests', {
+        page: targetPage,
+        status: targetStatus,
+        qrType: targetType,
+        search: targetSearch,
+        dateFilter: targetDateFilter,
+        customStart: targetCustomStart,
+        customEnd: targetCustomEnd
+      });
+      const cached = getCache(key);
+      if (cached) {
+        setRequests(cached.rows || []);
+        setTotalCount(Number(cached.totalCount || 0));
+        if (cached.summaryStats) setSummaryStats(cached.summaryStats);
+        if (cached.users?.length) setUsers(cached.users);
+        if (cached.commissionLogs?.length) setCommissionLogs(cached.commissionLogs);
+        setLoading(false);
+      } else if (showLoading && requests.length === 0) {
+        setLoading(true);
+      }
       await settleDueT1Payments().catch(() => null);
       const [pageRes, statsRes] = await Promise.all([
         fetchPaymentRequestsPaginated({
@@ -100,23 +134,41 @@ export function AdminQRRequests() {
         })
       ]);
 
+      const nextRows = Array.isArray(pageRes?.rows) ? pageRes.rows : requests;
+      const nextTotal = Number(pageRes?.totalCount || 0);
       if (Array.isArray(pageRes?.rows)) {
         setRequests(pageRes.rows);
-        setTotalCount(Number(pageRes.totalCount || 0));
+        setTotalCount(nextTotal);
       }
       if (statsRes) {
         setSummaryStats(statsRes);
       }
 
+      let nextUsers = users;
+      let nextLogs = commissionLogs;
       const shouldFetchAux = users.length === 0 || showLoading || refreshAux;
       if (shouldFetchAux) {
         const [usersRes, logsRes] = await Promise.all([
           fetchUsersList().catch(() => ({ data: [] })),
           fetchCommissionLogs().catch(() => [])
         ]);
-        if (usersRes?.data) setUsers(usersRes.data);
-        if (logsRes) setCommissionLogs(logsRes);
+        if (usersRes?.data) {
+          nextUsers = usersRes.data;
+          setUsers(usersRes.data);
+        }
+        if (logsRes) {
+          nextLogs = logsRes;
+          setCommissionLogs(logsRes);
+        }
       }
+
+      setCache(key, {
+        rows: nextRows,
+        totalCount: nextTotal,
+        summaryStats: statsRes || summaryStats,
+        users: nextUsers,
+        commissionLogs: nextLogs
+      });
     } catch (err) {
       console.error(err);
     } finally {

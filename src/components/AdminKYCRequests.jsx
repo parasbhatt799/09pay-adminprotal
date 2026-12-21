@@ -21,24 +21,28 @@ import { fetchKYCRequestsPaginated, fetchKYCSummaryStats, fetchKYCDocumentImages
 import { RejectionModal } from './RejectionModal';
 import InteractiveImageModal from './InteractiveImageModal';
 import { PaginationBar } from './PaginationBar';
+import { getCache, setCache, makeCacheKey } from '../lib/queryCache';
 
 const KYC_PAGE_SIZE = 25;
 
+const DEFAULT_KYC_SUMMARY = {
+  total_count: 0,
+  pending_count: 0,
+  approved_count: 0,
+  rejected_count: 0
+};
+
 export function AdminKYCRequests() {
-  const [requests, setRequests] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const initialCache = getCache(makeCacheKey('admin_kyc', { page: 1, status: 'pending', search: '' }));
+  const [requests, setRequests] = useState(() => initialCache?.rows || []);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [expandedReasonId, setExpandedReasonId] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [activeTabFilter, setActiveTabFilter] = useState('pending'); // 'pending', 'approved', 'rejected', 'all'
   const [page, setPage] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
-  const [summaryStats, setSummaryStats] = useState({
-    total_count: 0,
-    pending_count: 0,
-    approved_count: 0,
-    rejected_count: 0
-  });
+  const [totalCount, setTotalCount] = useState(() => Number(initialCache?.totalCount || 0));
+  const [summaryStats, setSummaryStats] = useState(() => initialCache?.summaryStats || DEFAULT_KYC_SUMMARY);
   const [loadingDocId, setLoadingDocId] = useState(null);
 
   // Selected request for detail inspection modal
@@ -63,7 +67,16 @@ export function AdminKYCRequests() {
 
   const loadRequests = async (showLoading = false, targetPage = page, targetTab = activeTabFilter, targetSearch = debouncedSearch) => {
     try {
-      if (showLoading) setLoading(true);
+      const key = makeCacheKey('admin_kyc', { page: targetPage, status: targetTab, search: targetSearch });
+      const cached = getCache(key);
+      if (cached) {
+        setRequests(cached.rows || []);
+        setTotalCount(Number(cached.totalCount || 0));
+        if (cached.summaryStats) setSummaryStats(cached.summaryStats);
+        setLoading(false);
+      } else if (showLoading) {
+        setLoading(true);
+      }
       const [pageRes, summaryRes] = await Promise.all([
         fetchKYCRequestsPaginated({
           status: targetTab,
@@ -73,9 +86,12 @@ export function AdminKYCRequests() {
         }),
         fetchKYCSummaryStats()
       ]);
-      setRequests(pageRes?.rows || []);
-      setTotalCount(Number(pageRes?.totalCount || 0));
+      const nextRows = pageRes?.rows || [];
+      const nextTotal = Number(pageRes?.totalCount || 0);
+      setRequests(nextRows);
+      setTotalCount(nextTotal);
       if (summaryRes) setSummaryStats(summaryRes);
+      setCache(key, { rows: nextRows, totalCount: nextTotal, summaryStats: summaryRes || null });
     } catch (err) {
       console.error('Error fetching KYC requests:', err);
     } finally {

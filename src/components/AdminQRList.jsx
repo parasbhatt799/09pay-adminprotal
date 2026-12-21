@@ -1,10 +1,25 @@
 import React, { useState, useEffect } from 'react';
 import { QrCode, Plus, Trash2, Smartphone, Percent, CreditCard, Upload, Check, AlertCircle } from 'lucide-react';
 import { fetchQRCodes, createQRCode, deleteQRCode, toggleQRCodeStatus } from '../lib/supabase';
+import { getCache, setCache, compressImageToDataUrl } from '../lib/queryCache';
+
+function getInitialQRCodes() {
+  const mem = getCache('qr_codes');
+  if (Array.isArray(mem)) return mem;
+  try {
+    const stored = localStorage.getItem('09pay_qr_codes');
+    if (stored) {
+      const parsed = JSON.parse(stored);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (e) {}
+  return null;
+}
 
 export function AdminQRList() {
-  const [qrList, setQrList] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const initialQRs = getInitialQRCodes();
+  const [qrList, setQrList] = useState(() => initialQRs || []);
+  const [loading, setLoading] = useState(() => initialQRs === null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -17,11 +32,13 @@ export function AdminQRList() {
   const [qrType, setQrType] = useState('instant'); // 'instant' or 't1'
   const [qrImagePreview, setQrImagePreview] = useState('');
 
-  const loadQRCodes = async () => {
+  const loadQRCodes = async (showSpinner = false) => {
     try {
-      setLoading(true);
+      if (showSpinner) setLoading(true);
       const data = await fetchQRCodes();
-      setQrList(data || []);
+      const next = data || [];
+      setQrList(next);
+      setCache('qr_codes', next);
     } catch (err) {
       setErrorMsg(err.message || 'Failed to load QR codes');
     } finally {
@@ -30,7 +47,7 @@ export function AdminQRList() {
   };
 
   useEffect(() => {
-    loadQRCodes();
+    loadQRCodes(getInitialQRCodes() === null);
   }, []);
 
   const handleToggleStatus = async (qr) => {
@@ -52,18 +69,19 @@ export function AdminQRList() {
     }
   };
 
-  const handleImageChange = (e) => {
+  const handleImageChange = async (e) => {
     const file = e.target.files[0];
     if (file) {
-      if (file.size > 2 * 1024 * 1024) {
-        setErrorMsg('Image size should be less than 2MB');
+      if (file.size > 5 * 1024 * 1024) {
+        setErrorMsg('Image size should be less than 5MB');
         return;
       }
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setQrImagePreview(reader.result);
-      };
-      reader.readAsDataURL(file);
+      try {
+        const compressed = await compressImageToDataUrl(file, { maxDimension: 640, quality: 0.82 });
+        setQrImagePreview(compressed);
+      } catch {
+        setErrorMsg('Failed to process QR image');
+      }
     }
   };
 
@@ -96,7 +114,14 @@ export function AdminQRList() {
         setQrPercent('');
         setQrType('instant');
         setQrImagePreview('');
-        loadQRCodes();
+        if (res.qr) {
+          setQrList((prev) => {
+            const next = [res.qr, ...prev.filter((q) => String(q.id) !== String(res.qr.id))];
+            setCache('qr_codes', next);
+            return next;
+          });
+        }
+        loadQRCodes(false);
       }
     } catch (err) {
       setErrorMsg(err.message || 'Error saving QR Code');
@@ -109,7 +134,11 @@ export function AdminQRList() {
     if (!window.confirm('Are you sure you want to delete this QR Code?')) return;
     try {
       await deleteQRCode(id);
-      setQrList((prev) => prev.filter((q) => q.id !== id));
+      setQrList((prev) => {
+        const next = prev.filter((q) => q.id !== id);
+        setCache('qr_codes', next);
+        return next;
+      });
     } catch (err) {
       alert(err.message || 'Error deleting QR Code');
     }

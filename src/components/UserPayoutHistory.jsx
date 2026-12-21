@@ -29,11 +29,36 @@ import { checkUsePayPayoutStatus } from '../lib/usepay';
 import { UserNavTabs, UserHistorySubTabs } from './UserNavTabs';
 import { PaginationBar } from './PaginationBar';
 import { DateRangeSelect, CustomDateRangeBar } from './DateRangeFilterDropdown';
+import { getCache, setCache, makeCacheKey } from '../lib/queryCache';
+
+const DEFAULT_USER_PAYOUT_SUMMARY = {
+  total_count: 0,
+  success_count: 0,
+  pending_count: 0,
+  failed_count: 0,
+  success_amount: 0,
+  pending_amount: 0,
+  failed_amount: 0,
+  user_charge_total: 0
+};
 
 export function UserPayoutHistory({ currentUser, activeTab = 'history-payout', onNavigateTab, onLogout }) {
-  const [payouts, setPayouts] = useState([]);
+  const initialCache = currentUser?.id
+    ? getCache(
+        makeCacheKey('user_payouts', {
+          userId: currentUser.id,
+          page: 1,
+          status: 'all',
+          search: '',
+          dateFilter: 'ALL_TIME',
+          customStart: '',
+          customEnd: ''
+        })
+      )
+    : null;
+  const [payouts, setPayouts] = useState(() => initialCache?.rows || []);
   const [profile, setProfile] = useState(currentUser);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [searchTerm, setSearchTerm] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -42,17 +67,8 @@ export function UserPayoutHistory({ currentUser, activeTab = 'history-payout', o
   const [customEndDate, setCustomEndDate] = useState('');
   const [page, setPage] = useState(1);
   const pageSize = 20;
-  const [totalCount, setTotalCount] = useState(0);
-  const [summaryStats, setSummaryStats] = useState({
-    total_count: 0,
-    success_count: 0,
-    pending_count: 0,
-    failed_count: 0,
-    success_amount: 0,
-    pending_amount: 0,
-    failed_amount: 0,
-    user_charge_total: 0
-  });
+  const [totalCount, setTotalCount] = useState(() => Number(initialCache?.totalCount || 0));
+  const [summaryStats, setSummaryStats] = useState(() => initialCache?.summaryStats || DEFAULT_USER_PAYOUT_SUMMARY);
   const [checkingOrderId, setCheckingOrderId] = useState(null);
   const [bannerMsg, setBannerMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -68,8 +84,25 @@ export function UserPayoutHistory({ currentUser, activeTab = 'history-payout', o
 
   const loadData = async (showLoading = false) => {
     try {
-      if (showLoading) setLoading(true);
       if (currentUser?.id) {
+        const key = makeCacheKey('user_payouts', {
+          userId: currentUser.id,
+          page,
+          status: statusFilter,
+          search: debouncedSearch,
+          dateFilter,
+          customStart: customStartDate,
+          customEnd: customEndDate
+        });
+        const cached = getCache(key);
+        if (cached) {
+          setPayouts(cached.rows || []);
+          setTotalCount(Number(cached.totalCount || 0));
+          if (cached.summaryStats) setSummaryStats(cached.summaryStats);
+          setLoading(false);
+        } else if (showLoading) {
+          setLoading(true);
+        }
         const [prof, pageRes, statsRes] = await Promise.all([
           fetchUserProfile(currentUser.id).catch(() => null),
           fetchPayoutsPaginated({
@@ -90,9 +123,12 @@ export function UserPayoutHistory({ currentUser, activeTab = 'history-payout', o
           })
         ]);
         if (prof) setProfile(prof);
-        setPayouts(pageRes?.rows || []);
-        setTotalCount(Number(pageRes?.totalCount || 0));
+        const nextRows = pageRes?.rows || [];
+        const nextTotal = Number(pageRes?.totalCount || 0);
+        setPayouts(nextRows);
+        setTotalCount(nextTotal);
         if (statsRes) setSummaryStats(statsRes);
+        setCache(key, { rows: nextRows, totalCount: nextTotal, summaryStats: statsRes || null });
       }
     } catch (err) {
       console.error('Error loading payout history:', err);

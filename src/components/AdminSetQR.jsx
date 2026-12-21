@@ -1,11 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { QrCode, CheckCircle2, AlertCircle, RefreshCw, Smartphone, CreditCard, Percent, Send, Clock, XCircle, BarChart3, Wallet, DollarSign, History, Eye, X, ChevronLeft, ChevronRight, Power, Image, Zap } from 'lucide-react';
 import { fetchQRCodes, fetchActiveQR, setActiveQR, fetchPaymentRequests, fetchQRActivationLogs, getQRServiceStatus, setQRServiceStatus, getQRImageModeStatus, setQRImageModeStatus, supabase } from '../lib/supabase';
+import { getCache, setCache, makeCacheKey } from '../lib/queryCache';
 
 export function AdminSetQR() {
   const [qrMode, setQrMode] = useState('instant'); // 'instant' | 't1'
+  const initialSetQrCache = getCache(makeCacheKey('admin_set_qr', { mode: 'instant' }));
 
   const [qrList, setQrList] = useState(() => {
+    if (Array.isArray(initialSetQrCache?.qrs) && initialSetQrCache.qrs.length > 0) return initialSetQrCache.qrs;
+    const memQrs = getCache('qr_codes');
+    if (Array.isArray(memQrs) && memQrs.length > 0) return memQrs;
     try {
       const stored = localStorage.getItem('09pay_qr_codes');
       return stored ? JSON.parse(stored) : [];
@@ -15,6 +20,7 @@ export function AdminSetQR() {
   });
 
   const [activeQR, setActiveQRState] = useState(() => {
+    if (initialSetQrCache?.active) return initialSetQrCache.active;
     try {
       const stored = localStorage.getItem('09pay_active_qr');
       return stored ? JSON.parse(stored) : null;
@@ -25,8 +31,8 @@ export function AdminSetQR() {
 
   const [isServiceOnline, setIsServiceOnline] = useState(() => getQRServiceStatus('instant'));
   const [isImageModeLive, setIsImageModeLive] = useState(() => getQRImageModeStatus('instant'));
-  const [paymentRequests, setPaymentRequests] = useState([]);
-  const [activationLogs, setActivationLogs] = useState([]);
+  const [paymentRequests, setPaymentRequests] = useState(() => initialSetQrCache?.requests || []);
+  const [activationLogs, setActivationLogs] = useState(() => initialSetQrCache?.dbLogs || []);
   
   const [selectedQRId, setSelectedQRId] = useState(() => activeQR?.id || (qrList[0]?.id || ''));
   const [selectedQRDetails, setSelectedQRDetails] = useState(() => {
@@ -141,6 +147,13 @@ export function AdminSetQR() {
       const finalLogs = Array.from(mergedLogsMap.values());
       finalLogs.sort((a, b) => new Date(b.activated_at || 0) - new Date(a.activated_at || 0));
       setActivationLogs(finalLogs);
+
+      setCache(makeCacheKey('admin_set_qr', { mode: targetMode }), {
+        qrs: qrs || [],
+        active: currentActive || null,
+        requests: requests || [],
+        dbLogs: finalLogs
+      });
 
       const qrsToUse = ((qrs && qrs.length > 0) ? qrs : qrList).filter(
         q => String(q.qr_type || 'instant').toLowerCase() === targetMode

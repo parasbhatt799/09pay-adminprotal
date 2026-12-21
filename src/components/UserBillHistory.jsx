@@ -36,10 +36,35 @@ import { checkUsePayTxnStatus } from '../lib/usepay';
 import { UserNavTabs, UserHistorySubTabs } from './UserNavTabs';
 import { PaginationBar } from './PaginationBar';
 import { DateRangeSelect, CustomDateRangeBar } from './DateRangeFilterDropdown';
+import { getCache, setCache, makeCacheKey } from '../lib/queryCache';
+
+const DEFAULT_USER_BILL_SUMMARY = {
+  total_count: 0,
+  success_count: 0,
+  pending_count: 0,
+  failed_count: 0,
+  total_volume: 0,
+  success_amount: 0,
+  pending_amount: 0,
+  failed_amount: 0
+};
 
 export function UserBillHistory({ currentUser, activeTab = 'bill-history', onNavigateTab, onLogout }) {
+  const initialCache = currentUser?.id
+    ? getCache(
+        makeCacheKey('user_live_bills', {
+          userId: currentUser.id,
+          page: 1,
+          status: 'ALL',
+          search: '',
+          dateFilter: 'ALL_TIME',
+          customStart: '',
+          customEnd: ''
+        })
+      )
+    : null;
   const [profile, setProfile] = useState(currentUser);
-  const [billLogs, setBillLogs] = useState([]);
+  const [billLogs, setBillLogs] = useState(() => initialCache?.rows || []);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [dateFilter, setDateFilter] = useState('ALL_TIME');
   const [customStartDate, setCustomStartDate] = useState('');
@@ -48,18 +73,9 @@ export function UserBillHistory({ currentUser, activeTab = 'bill-history', onNav
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [page, setPage] = useState(1);
   const pageSize = 20;
-  const [totalCount, setTotalCount] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [summaryStats, setSummaryStats] = useState({
-    total_count: 0,
-    success_count: 0,
-    pending_count: 0,
-    failed_count: 0,
-    total_volume: 0,
-    success_amount: 0,
-    pending_amount: 0,
-    failed_amount: 0
-  });
+  const [totalCount, setTotalCount] = useState(() => Number(initialCache?.totalCount || 0));
+  const [loading, setLoading] = useState(() => !initialCache);
+  const [summaryStats, setSummaryStats] = useState(() => initialCache?.summaryStats || DEFAULT_USER_BILL_SUMMARY);
   const [selectedReceipt, setSelectedReceipt] = useState(null);
   const [copiedTxn, setCopiedTxn] = useState(null);
   const [checkingId, setCheckingId] = useState(null);
@@ -76,8 +92,25 @@ export function UserBillHistory({ currentUser, activeTab = 'bill-history', onNav
   // Load User Data & Paginated Bill History Logs
   const loadData = async (showLoading = false) => {
     try {
-      if (showLoading) setLoading(true);
       if (currentUser?.id) {
+        const key = makeCacheKey('user_live_bills', {
+          userId: currentUser.id,
+          page,
+          status: statusFilter,
+          search: debouncedSearch,
+          dateFilter,
+          customStart: customStartDate,
+          customEnd: customEndDate
+        });
+        const cached = getCache(key);
+        if (cached) {
+          setBillLogs(cached.rows || []);
+          setTotalCount(Number(cached.totalCount || 0));
+          if (cached.summaryStats) setSummaryStats(cached.summaryStats);
+          setLoading(false);
+        } else if (showLoading) {
+          setLoading(true);
+        }
         const [userRes, pageRes, statsRes] = await Promise.all([
           fetchUserProfile(currentUser.id).catch(() => null),
           fetchLiveBillsPaginated({
@@ -98,9 +131,12 @@ export function UserBillHistory({ currentUser, activeTab = 'bill-history', onNav
           })
         ]);
         if (userRes) setProfile(userRes);
-        setBillLogs(pageRes?.rows || []);
-        setTotalCount(Number(pageRes?.totalCount || 0));
+        const nextRows = pageRes?.rows || [];
+        const nextTotal = Number(pageRes?.totalCount || 0);
+        setBillLogs(nextRows);
+        setTotalCount(nextTotal);
         if (statsRes) setSummaryStats(statsRes);
+        setCache(key, { rows: nextRows, totalCount: nextTotal, summaryStats: statsRes || null });
       }
     } catch (err) {
       console.error('Error fetching profile in bill history:', err);

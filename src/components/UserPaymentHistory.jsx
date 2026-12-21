@@ -12,9 +12,36 @@ import { UserNavTabs, UserHistorySubTabs } from './UserNavTabs';
 import InteractiveImageModal from './InteractiveImageModal';
 import { T1CountdownClock } from './T1CountdownClock';
 import { DateRangeSelect, CustomDateRangeBar } from './DateRangeFilterDropdown';
+import { getCache, setCache, makeCacheKey } from '../lib/queryCache';
+
+const DEFAULT_USER_QR_SUMMARY = {
+  total_count: 0,
+  pending_count: 0,
+  approved_count: 0,
+  rejected_count: 0,
+  pending_amount: 0,
+  approved_amount: 0,
+  rejected_amount: 0,
+  net_credited_total: 0
+};
 
 export function UserPaymentHistory({ currentUser, activeTab = 'payment-history', onNavigateTab, onLogout }) {
+  const initialCache = currentUser?.id
+    ? getCache(
+        makeCacheKey('user_qr_history', {
+          userId: currentUser.id,
+          page: 1,
+          status: 'all',
+          qrType: 'all',
+          search: '',
+          dateFilter: 'ALL_TIME',
+          customStart: '',
+          customEnd: ''
+        })
+      )
+    : null;
   const [requests, setRequests] = useState(() => {
+    if (Array.isArray(initialCache?.rows)) return initialCache.rows;
     try {
       const stored = localStorage.getItem('09pay_payment_requests');
       const list = stored ? JSON.parse(stored) : [];
@@ -25,7 +52,7 @@ export function UserPaymentHistory({ currentUser, activeTab = 'payment-history',
   });
   const [profile, setProfile] = useState(currentUser);
   const [expandedReasonId, setExpandedReasonId] = useState(null);
-  const [loading, setLoading] = useState(() => requests.length === 0);
+  const [loading, setLoading] = useState(() => !initialCache && requests.length === 0);
   const [searchTerm, setSearchTerm] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -35,17 +62,8 @@ export function UserPaymentHistory({ currentUser, activeTab = 'payment-history',
   const [customEndDate, setCustomEndDate] = useState('');
   const [page, setPage] = useState(1);
   const pageSize = 20;
-  const [totalCount, setTotalCount] = useState(0);
-  const [summaryStats, setSummaryStats] = useState({
-    total_count: 0,
-    pending_count: 0,
-    approved_count: 0,
-    rejected_count: 0,
-    pending_amount: 0,
-    approved_amount: 0,
-    rejected_amount: 0,
-    net_credited_total: 0
-  });
+  const [totalCount, setTotalCount] = useState(() => Number(initialCache?.totalCount || 0));
+  const [summaryStats, setSummaryStats] = useState(() => initialCache?.summaryStats || DEFAULT_USER_QR_SUMMARY);
   const [selectedProofImg, setSelectedProofImg] = useState(null);
   const [loadingProofId, setLoadingProofId] = useState(null);
 
@@ -68,8 +86,26 @@ export function UserPaymentHistory({ currentUser, activeTab = 'payment-history',
     targetCustomEnd = customEndDate
   ) => {
     try {
-      if (showLoading) setLoading(true);
       if (currentUser?.id) {
+        const key = makeCacheKey('user_qr_history', {
+          userId: currentUser.id,
+          page: targetPage,
+          status: targetStatus,
+          qrType: targetType,
+          search: targetSearch,
+          dateFilter: targetDateFilter,
+          customStart: targetCustomStart,
+          customEnd: targetCustomEnd
+        });
+        const cached = getCache(key);
+        if (cached) {
+          setRequests(cached.rows || []);
+          setTotalCount(Number(cached.totalCount || 0));
+          if (cached.summaryStats) setSummaryStats(cached.summaryStats);
+          setLoading(false);
+        } else if (showLoading) {
+          setLoading(true);
+        }
         await settleDueT1Payments(currentUser.id).catch(() => null);
         const [prof, pageRes, statsRes] = await Promise.all([
           fetchUserProfile(currentUser.id),
@@ -92,9 +128,12 @@ export function UserPaymentHistory({ currentUser, activeTab = 'payment-history',
           })
         ]);
         if (prof) setProfile(prof);
-        setRequests(pageRes?.rows || []);
-        setTotalCount(Number(pageRes?.totalCount || 0));
+        const nextRows = pageRes?.rows || [];
+        const nextTotal = Number(pageRes?.totalCount || 0);
+        setRequests(nextRows);
+        setTotalCount(nextTotal);
         if (statsRes) setSummaryStats(statsRes);
+        setCache(key, { rows: nextRows, totalCount: nextTotal, summaryStats: statsRes || null });
       }
     } catch (err) {
       console.error('Error fetching user payment history:', err);

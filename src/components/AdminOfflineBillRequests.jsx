@@ -28,10 +28,28 @@ import { RejectionModal } from './RejectionModal';
 import { PaginationBar } from './PaginationBar';
 import { DateRangeSelect, CustomDateRangeBar } from './DateRangeFilterDropdown';
 import { ServiceTogglePill, ServiceToggleToast, useServiceToast } from './ServiceTogglePill';
+import { getCache, setCache, makeCacheKey } from '../lib/queryCache';
+
+const DEFAULT_OFFLINE_SUMMARY = {
+  total_count: 0,
+  pending_count: 0,
+  approved_count: 0,
+  rejected_count: 0
+};
 
 export function AdminOfflineBillRequests() {
-  const [requests, setRequests] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const initialCache = getCache(
+    makeCacheKey('admin_offline_bills', {
+      page: 1,
+      status: 'ALL',
+      search: '',
+      dateFilter: 'ALL_TIME',
+      customStart: '',
+      customEnd: ''
+    })
+  );
+  const [requests, setRequests] = useState(() => initialCache?.rows || []);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [actionLoadingId, setActionLoadingId] = useState(null);
   const [expandedReasonId, setExpandedReasonId] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -42,13 +60,8 @@ export function AdminOfflineBillRequests() {
   const [customEndDate, setCustomEndDate] = useState('');
   const [page, setPage] = useState(1);
   const pageSize = 25;
-  const [totalCount, setTotalCount] = useState(0);
-  const [summaryStats, setSummaryStats] = useState({
-    total_count: 0,
-    pending_count: 0,
-    approved_count: 0,
-    rejected_count: 0
-  });
+  const [totalCount, setTotalCount] = useState(() => Number(initialCache?.totalCount || 0));
+  const [summaryStats, setSummaryStats] = useState(() => initialCache?.summaryStats || DEFAULT_OFFLINE_SUMMARY);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [rejectTarget, setRejectTarget] = useState(null);
@@ -75,7 +88,24 @@ export function AdminOfflineBillRequests() {
     targetCustomEnd = customEndDate
   ) => {
     try {
-      if (showLoading) setLoading(true);
+      const key = makeCacheKey('admin_offline_bills', {
+        page: targetPage,
+        status: targetStatus,
+        search: targetSearch,
+        dateFilter: targetDateFilter,
+        customStart: targetCustomStart,
+        customEnd: targetCustomEnd
+      });
+      const cached = getCache(key);
+      if (cached) {
+        setRequests(cached.rows || []);
+        setTotalCount(Number(cached.totalCount || 0));
+        if (cached.summaryStats) setSummaryStats(cached.summaryStats);
+        if (cached.settings) setIsOfflineServiceOn(cached.settings.is_offline_bill_enabled !== false);
+        setLoading(false);
+      } else if (showLoading) {
+        setLoading(true);
+      }
       setErrorMsg('');
       const [pageRes, statsRes, settingsRes] = await Promise.all([
         fetchOfflineBillsPaginated({
@@ -96,10 +126,18 @@ export function AdminOfflineBillRequests() {
         }),
         fetchOfflineBillSettings().catch(() => null)
       ]);
-      setRequests(pageRes?.rows || []);
-      setTotalCount(Number(pageRes?.totalCount || 0));
+      const nextRows = pageRes?.rows || [];
+      const nextTotal = Number(pageRes?.totalCount || 0);
+      setRequests(nextRows);
+      setTotalCount(nextTotal);
       if (statsRes) setSummaryStats(statsRes);
       if (settingsRes) setIsOfflineServiceOn(settingsRes.is_offline_bill_enabled !== false);
+      setCache(key, {
+        rows: nextRows,
+        totalCount: nextTotal,
+        summaryStats: statsRes || null,
+        settings: settingsRes || null
+      });
     } catch (err) {
       setErrorMsg(err.message || 'Failed to fetch offline bill requests.');
     } finally {
