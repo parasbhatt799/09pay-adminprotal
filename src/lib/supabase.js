@@ -287,6 +287,41 @@ export const fetchAdminHierarchyAccounts = async () => {
   return [];
 };
 
+export const getRoleCodePrefix = (role) => {
+  const r = String(role || 'user').toLowerCase();
+  if (r === 'admin') return '09Pay_Admin';
+  if (r === 'master_distributor') return '09Pay_MD';
+  if (r === 'distributor') return '09Pay_DS';
+  return '09Pay_User';
+};
+
+const generateNextRoleUserCode = async (role) => {
+  const prefix = getRoleCodePrefix(role);
+  const { data: existingRows } = await supabase
+    .from('profiles')
+    .select('user_code')
+    .eq('role', role);
+
+  const regex = new RegExp(`^${prefix}(\\d+)$`, 'i');
+  let maxNum = 0;
+  let totalExisting = 0;
+
+  for (const row of existingRows || []) {
+    totalExisting += 1;
+    const code = String(row?.user_code || '').trim();
+    const match = code.match(regex);
+    if (match) {
+      const parsed = parseInt(match[1], 10);
+      if (!Number.isNaN(parsed) && parsed > maxNum) {
+        maxNum = parsed;
+      }
+    }
+  }
+
+  const nextNumber = Math.max(maxNum, totalExisting) + 1;
+  return `${prefix}${String(nextNumber).padStart(2, '0')}`;
+};
+
 export const createNewUser = async ({ 
   fullName, 
   firstName = '', 
@@ -329,13 +364,8 @@ export const createNewUser = async ({
 
   const computedFullName = fullName || `${firstName} ${middleName} ${lastName}`.replace(/\s+/g, ' ').trim();
 
-  // Generate next sequential User ID e.g. 09Pay_user_001
-  const { count } = await supabase
-    .from('profiles')
-    .select('*', { count: 'exact', head: true });
-
-  const nextNumber = (count || 0) + 1;
-  const userCode = `09Pay_user_${String(nextNumber).padStart(3, '0')}`;
+  // Generate next role-based sequential ID: 09Pay_User01, 09Pay_DS01, 09Pay_MD01, 09Pay_Admin01
+  const userCode = await generateNextRoleUserCode(finalRole);
 
   const requiresOnboarding = finalRole !== 'admin';
   const isFirstLogin = requiresOnboarding;

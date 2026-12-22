@@ -16,6 +16,40 @@ const getHeaderDisplayName = (user) => {
   return parts[0] || 'User';
 };
 
+const getHeaderRoleMeta = (role) => {
+  const r = String(role || 'user').toLowerCase();
+  if (r === 'admin') {
+    return {
+      label: 'Admin',
+      color: '#fb7185',
+      bg: 'rgba(244, 63, 94, 0.18)',
+      border: 'rgba(244, 63, 94, 0.4)'
+    };
+  }
+  if (r === 'master_distributor') {
+    return {
+      label: 'Master Distributor',
+      color: '#c4b5fd',
+      bg: 'rgba(139, 92, 246, 0.18)',
+      border: 'rgba(139, 92, 246, 0.4)'
+    };
+  }
+  if (r === 'distributor') {
+    return {
+      label: 'Distributor',
+      color: '#fbbf24',
+      bg: 'rgba(245, 158, 11, 0.18)',
+      border: 'rgba(245, 158, 11, 0.4)'
+    };
+  }
+  return {
+    label: 'User',
+    color: '#22d3ee',
+    bg: 'rgba(6, 182, 212, 0.16)',
+    border: 'rgba(6, 182, 212, 0.4)'
+  };
+};
+
 export function Navbar({ currentUser, onToggleSidebar, onLogout, onOpenProfileModal, onNavigateTab }) {
   const isAdmin = currentUser?.role === 'admin';
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
@@ -76,6 +110,10 @@ export function Navbar({ currentUser, onToggleSidebar, onLogout, onOpenProfileMo
     hour12: true
   });
   const headerDisplayName = getHeaderDisplayName(currentUser);
+  const roleMeta = getHeaderRoleMeta(currentUser?.role);
+  const headerUserCode = currentUser?.user_code
+    ? String(currentUser.user_code).replace(/payverse/gi, '09Pay')
+    : '';
 
   return (
     <header className="navbar">
@@ -230,8 +268,39 @@ export function Navbar({ currentUser, onToggleSidebar, onLogout, onOpenProfileMo
                 style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover', border: '2px solid var(--accent-cyan)' }} 
               />
             </div>
-            <div className="user-details-header">
-              <span className="user-name-header" style={{ fontSize: '0.925rem', fontWeight: 800 }}>{headerDisplayName}</span>
+            <div className="user-details-header" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '3px', lineHeight: 1.15 }}>
+              <span className="user-name-header" style={{ fontSize: '0.9rem', fontWeight: 800 }}>
+                {headerDisplayName}
+              </span>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                <span
+                  style={{
+                    fontSize: '0.62rem',
+                    fontWeight: 800,
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.04em',
+                    padding: '1.5px 6px',
+                    borderRadius: '5px',
+                    color: roleMeta.color,
+                    background: roleMeta.bg,
+                    border: `1px solid ${roleMeta.border}`
+                  }}
+                >
+                  {roleMeta.label}
+                </span>
+                {headerUserCode && (
+                  <span
+                    style={{
+                      fontSize: '0.68rem',
+                      fontWeight: 700,
+                      fontFamily: 'var(--font-mono)',
+                      color: 'var(--text-muted)'
+                    }}
+                  >
+                    {headerUserCode}
+                  </span>
+                )}
+              </div>
             </div>
             <ChevronDown 
               size={16} 
