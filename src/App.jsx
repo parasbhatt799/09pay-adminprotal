@@ -233,11 +233,11 @@ export function App() {
     }
     if (currentUser.role === 'admin') {
       prefetchAdminWorkspace();
-    } else if (currentUser.role === 'user') {
+    } else if (currentUser.role === 'user' && !currentUser.is_first_login && currentUser.kyc_status === 'approved') {
       prefetchUserWorkspace(currentUser.id);
     }
     return () => cancelWorkspacePrefetch();
-  }, [currentUser?.id, currentUser?.role]);
+  }, [currentUser?.id, currentUser?.role, currentUser?.is_first_login, currentUser?.kyc_status]);
 
   const handleLoginSuccess = (user) => {
     clearAllCache();
@@ -291,8 +291,51 @@ export function App() {
   const isAdmin = currentUser.role === 'admin';
   const isMasterDistributor = currentUser.role === 'master_distributor';
   const isDistributor = currentUser.role === 'distributor';
+  const isPartner = isMasterDistributor || isDistributor;
+  const kycState = String(currentUser.kyc_status || '').toLowerCase();
+  const needsKycOnboarding = isPartner
+    ? ['not_submitted', 'pending', 'rejected'].includes(kycState)
+    : kycState !== 'approved';
 
-  // 3. Master Distributor Dashboard View
+  // 3. Mandatory First Login Password Change (For New Users, Distributors & Master Distributors)
+  if (!isAdmin && currentUser.is_first_login) {
+    return (
+      <FirstLoginPasswordModal
+        user={currentUser}
+        onPasswordChanged={handleUserUpdate}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
+  // 4. Mandatory KYC Verification Flow (For Users & Newly Created MD / DS)
+  if (!isAdmin && needsKycOnboarding) {
+    return (
+      <div className="app-container">
+        <Navbar
+          currentUser={currentUser}
+          onToggleSidebar={() => {}}
+          onLogout={handleLogout}
+          onOpenProfileModal={() => setIsProfileModalOpen(true)}
+        />
+        <main className="main-content" style={{ padding: '2rem 1rem' }}>
+          <UserKYCWizard
+            user={currentUser}
+            onKYCUpdated={handleUserUpdate}
+            onLogout={handleLogout}
+          />
+        </main>
+        <UserProfileModal 
+          isOpen={isProfileModalOpen}
+          onClose={() => setIsProfileModalOpen(false)}
+          user={currentUser}
+          onProfileUpdated={handleUserUpdate}
+        />
+      </div>
+    );
+  }
+
+  // 5. Master Distributor Dashboard View
   if (isMasterDistributor) {
     return (
       <div className="app-container">
@@ -315,7 +358,7 @@ export function App() {
     );
   }
 
-  // 4. Distributor Dashboard View
+  // 6. Distributor Dashboard View
   if (isDistributor) {
     return (
       <div className="app-container">
@@ -327,44 +370,6 @@ export function App() {
         />
         <main className="main-content" style={{ padding: '2rem 1rem' }}>
           <DistributorDashboard currentUser={currentUser} onLogout={handleLogout} />
-        </main>
-        <UserProfileModal 
-          isOpen={isProfileModalOpen}
-          onClose={() => setIsProfileModalOpen(false)}
-          user={currentUser}
-          onProfileUpdated={handleUserUpdate}
-        />
-      </div>
-    );
-  }
-
-  // 5. Mandatory First Login Password Change (For Regular Users)
-  if (!isAdmin && currentUser.is_first_login) {
-    return (
-      <FirstLoginPasswordModal
-        user={currentUser}
-        onPasswordChanged={handleUserUpdate}
-        onLogout={handleLogout}
-      />
-    );
-  }
-
-  // 6. Mandatory KYC Verification Flow (For Regular Users)
-  if (!isAdmin && currentUser.kyc_status !== 'approved') {
-    return (
-      <div className="app-container">
-        <Navbar
-          currentUser={currentUser}
-          onToggleSidebar={() => {}}
-          onLogout={handleLogout}
-          onOpenProfileModal={() => setIsProfileModalOpen(true)}
-        />
-        <main className="main-content" style={{ padding: '2rem 1rem' }}>
-          <UserKYCWizard
-            user={currentUser}
-            onKYCUpdated={handleUserUpdate}
-            onLogout={handleLogout}
-          />
         </main>
         <UserProfileModal 
           isOpen={isProfileModalOpen}

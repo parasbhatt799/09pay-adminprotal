@@ -337,8 +337,9 @@ export const createNewUser = async ({
   const nextNumber = (count || 0) + 1;
   const userCode = `09Pay_user_${String(nextNumber).padStart(3, '0')}`;
 
-  const isFirstLogin = finalRole === 'user';
-  const initialKycStatus = finalRole === 'user' ? 'not_submitted' : 'approved';
+  const requiresOnboarding = finalRole !== 'admin';
+  const isFirstLogin = requiresOnboarding;
+  const initialKycStatus = requiresOnboarding ? 'not_submitted' : 'approved';
 
   const roundRate = (val) => Math.max(0, Number(Number(val || 0).toFixed(2)));
   const isCreatorMarkupRole = creator?.role === 'master_distributor' || creator?.role === 'distributor';
@@ -2476,6 +2477,23 @@ export const fetchKYCRequestsPaginated = async ({
   const cleanSearch = String(search || '').trim();
   const cleanStatus = String(status || 'all').toLowerCase();
 
+  const attachUserRoles = async (rows) => {
+    if (!Array.isArray(rows) || rows.length === 0 || !supabase) return rows;
+    try {
+      const userIds = Array.from(new Set(rows.map((r) => r.user_id).filter(Boolean)));
+      if (userIds.length === 0) return rows;
+      const { data: profs } = await supabase
+        .from('profiles')
+        .select('id, role')
+        .in('id', userIds);
+      if (Array.isArray(profs) && profs.length > 0) {
+        const roleMap = new Map(profs.map((p) => [String(p.id), p.role]));
+        return rows.map((r) => ({ ...r, user_role: roleMap.get(String(r.user_id)) || r.user_role || 'user' }));
+      }
+    } catch (e) {}
+    return rows;
+  };
+
   if (isSupabaseConfigured && supabase) {
     // 1. Primary: Lightweight SQL RPC excluding 5 large Base64 images
     try {
@@ -2487,7 +2505,8 @@ export const fetchKYCRequestsPaginated = async ({
       });
       if (!rpcError && Array.isArray(rpcRows)) {
         const totalCount = rpcRows.length > 0 ? Number(rpcRows[0].total_count || rpcRows.length) : 0;
-        return { rows: rpcRows, totalCount, page: safePage, pageSize: safeLimit, viaRpc: true };
+        const enrichedRows = await attachUserRoles(rpcRows);
+        return { rows: enrichedRows, totalCount, page: safePage, pageSize: safeLimit, viaRpc: true };
       }
     } catch (e) {}
 
@@ -2510,14 +2529,16 @@ export const fetchKYCRequestsPaginated = async ({
 
       const { data, count, error } = await query;
       if (!error && Array.isArray(data)) {
-        const rows = data.map(r => ({
-          ...r,
-          has_selfie: true,
-          has_pan_pic: true,
-          has_aadhaar_front: true,
-          has_aadhaar_back: true,
-          has_cheque: true
-        }));
+        const rows = await attachUserRoles(
+          data.map(r => ({
+            ...r,
+            has_selfie: true,
+            has_pan_pic: true,
+            has_aadhaar_front: true,
+            has_aadhaar_back: true,
+            has_cheque: true
+          }))
+        );
         return { rows, totalCount: Number(count ?? rows.length), page: safePage, pageSize: safeLimit };
       }
     } catch (e) {}

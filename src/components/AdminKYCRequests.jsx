@@ -324,7 +324,31 @@ export function AdminKYCRequests() {
                             )}
                           </div>
                           <div>
-                            <div style={{ fontWeight: 800 }}>{req.user_name}</div>
+                            <div style={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                              <span>{req.user_name}</span>
+                              {(() => {
+                                const r = String(req.user_role || 'user').toLowerCase();
+                                if (r === 'master_distributor') {
+                                  return (
+                                    <span style={{ fontSize: '0.65rem', fontWeight: 800, padding: '2px 7px', borderRadius: '6px', background: 'rgba(139, 92, 246, 0.18)', color: '#c4b5fd', border: '1px solid rgba(139, 92, 246, 0.35)' }}>
+                                      MD
+                                    </span>
+                                  );
+                                }
+                                if (r === 'distributor') {
+                                  return (
+                                    <span style={{ fontSize: '0.65rem', fontWeight: 800, padding: '2px 7px', borderRadius: '6px', background: 'rgba(245, 158, 11, 0.16)', color: '#fbbf24', border: '1px solid rgba(245, 158, 11, 0.35)' }}>
+                                      DS
+                                    </span>
+                                  );
+                                }
+                                return (
+                                  <span style={{ fontSize: '0.65rem', fontWeight: 800, padding: '2px 7px', borderRadius: '6px', background: 'rgba(6, 182, 212, 0.14)', color: 'var(--accent-cyan)', border: '1px solid rgba(6, 182, 212, 0.3)' }}>
+                                    USER
+                                  </span>
+                                );
+                              })()}
+                            </div>
                             <span style={{ fontSize: '0.725rem', color: 'var(--text-muted)' }}>
                               {req.first_name} {req.last_name}
                             </span>
