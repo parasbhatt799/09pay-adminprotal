@@ -18,7 +18,8 @@ import {
   Users,
   ShieldAlert,
   Layers,
-  Building2
+  Building2,
+  Lock
 } from 'lucide-react';
 import {
   fetchUsersPaginated,
@@ -27,6 +28,8 @@ import {
   fetchUserProfilePic,
   updateUserStatus,
   deleteUser,
+  isProtectedMainAdmin,
+  isCurrentUserMainAdmin,
   supabase
 } from '../lib/supabase';
 import { CreateUserModal } from './CreateUserModal';
@@ -52,7 +55,8 @@ const DEFAULT_USER_SUMMARY = {
   network_user_count: 0
 };
 
-export function UserList({ onUpdateUserCount, openCreateUserTrigger, setOpenCreateUserTrigger }) {
+export function UserList({ currentUser = null, onUpdateUserCount, openCreateUserTrigger, setOpenCreateUserTrigger }) {
+  const viewerIsMainAdmin = isCurrentUserMainAdmin(currentUser);
   const initialCache = getCache(
     makeCacheKey('admin_users', {
       page: 1,
@@ -242,6 +246,10 @@ export function UserList({ onUpdateUserCount, openCreateUserTrigger, setOpenCrea
   };
 
   const handleOpenEditModal = async (user) => {
+    if (isProtectedMainAdmin(user) && !viewerIsMainAdmin) {
+      alert('Only Main Admin can edit this protected account.');
+      return;
+    }
     let targetUser = user;
     if (user?.has_profile_pic && !user?.profile_pic) {
       const pic = await fetchUserProfilePic(user.id);
@@ -255,6 +263,10 @@ export function UserList({ onUpdateUserCount, openCreateUserTrigger, setOpenCrea
   };
 
   const handleToggleSuspend = async (user) => {
+    if (isProtectedMainAdmin(user)) {
+      alert('Main Admin account is protected and cannot be suspended.');
+      return;
+    }
     const newStatus = user.status === 'suspended' ? 'active' : 'suspended';
     try {
       const res = await updateUserStatus(user.id, newStatus);
@@ -268,6 +280,10 @@ export function UserList({ onUpdateUserCount, openCreateUserTrigger, setOpenCrea
   };
 
   const handleDelete = async (user) => {
+    if (isProtectedMainAdmin(user)) {
+      alert('Main Admin account is protected and cannot be deleted.');
+      return;
+    }
     if (window.confirm(`Are you sure you want to delete user "${user.full_name}" (${user.mobile_number})?\n\nThis action cannot be undone.`)) {
       try {
         const res = await deleteUser(user.id);
@@ -535,6 +551,9 @@ export function UserList({ onUpdateUserCount, openCreateUserTrigger, setOpenCrea
                   const isPasswordShown = visiblePasswords[user.id];
                   const isCopied = copiedId === user.id;
                   const isSuspended = user.status === 'suspended';
+                  const isMainAdminRow = isProtectedMainAdmin(user);
+                  const canViewPassword = !isMainAdminRow || viewerIsMainAdmin;
+                  const canEditRow = !isMainAdminRow || viewerIsMainAdmin;
                   const displayCode = user.user_code
                     ? String(user.user_code).replace(/payverse/gi, '09Pay')
                     : `09Pay_${String((page - 1) * USERS_PAGE_SIZE + idx + 1).padStart(3, '0')}`;
@@ -595,22 +614,45 @@ export function UserList({ onUpdateUserCount, openCreateUserTrigger, setOpenCrea
                       <td>
                         <div className="password-box">
                           <span>
-                            {isPasswordShown ? user.password : '••••••••'}
+                            {canViewPassword && isPasswordShown ? user.password : '••••••••'}
                           </span>
-                          <button
-                            className="btn-icon-sm"
-                            onClick={() => togglePasswordVisibility(user.id)}
-                            title={isPasswordShown ? 'Hide Password' : 'Show Password'}
-                          >
-                            {isPasswordShown ? <EyeOff size={14} /> : <Eye size={14} />}
-                          </button>
-                          <button
-                            className="btn-icon-sm"
-                            onClick={() => handleCopy(user.password, user.id)}
-                            title="Copy Password"
-                          >
-                            {isCopied ? <Check size={14} style={{ color: 'var(--accent-emerald)' }} /> : <Copy size={14} />}
-                          </button>
+                          {canViewPassword ? (
+                            <>
+                              <button
+                                className="btn-icon-sm"
+                                onClick={() => togglePasswordVisibility(user.id)}
+                                title={isPasswordShown ? 'Hide Password' : 'Show Password'}
+                              >
+                                {isPasswordShown ? <EyeOff size={14} /> : <Eye size={14} />}
+                              </button>
+                              <button
+                                className="btn-icon-sm"
+                                onClick={() => handleCopy(user.password, user.id)}
+                                title="Copy Password"
+                              >
+                                {isCopied ? <Check size={14} style={{ color: 'var(--accent-emerald)' }} /> : <Copy size={14} />}
+                              </button>
+                            </>
+                          ) : (
+                            <span
+                              title="Main Admin password is protected"
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                fontSize: '0.7rem',
+                                fontWeight: 700,
+                                color: '#fbbf24',
+                                background: 'rgba(245, 158, 11, 0.14)',
+                                border: '1px solid rgba(245, 158, 11, 0.3)',
+                                padding: '2px 7px',
+                                borderRadius: '6px'
+                              }}
+                            >
+                              <Lock size={11} />
+                              Protected
+                            </span>
+                          )}
                         </div>
                       </td>
 
@@ -739,59 +781,85 @@ export function UserList({ onUpdateUserCount, openCreateUserTrigger, setOpenCrea
                           )}
 
                           {/* Edit User Button */}
-                          <button
-                            className="btn-icon-sm"
-                            onClick={() => handleOpenEditModal(user)}
-                            title="Edit User Details"
-                            style={{
-                              background: 'rgba(6, 182, 212, 0.15)',
-                              border: '1px solid rgba(6, 182, 212, 0.35)',
-                              color: 'var(--accent-cyan)',
-                              padding: '5px 8px',
-                              borderRadius: '8px'
-                            }}
-                          >
-                            <Edit2 size={14} />
-                          </button>
+                          {canEditRow && (
+                            <button
+                              className="btn-icon-sm"
+                              onClick={() => handleOpenEditModal(user)}
+                              title={isMainAdminRow ? 'Edit Main Admin Profile' : 'Edit User Details'}
+                              style={{
+                                background: 'rgba(6, 182, 212, 0.15)',
+                                border: '1px solid rgba(6, 182, 212, 0.35)',
+                                color: 'var(--accent-cyan)',
+                                padding: '5px 8px',
+                                borderRadius: '8px'
+                              }}
+                            >
+                              <Edit2 size={14} />
+                            </button>
+                          )}
 
-                          {/* Suspend / Activate Toggle Button */}
-                          <button
-                            onClick={() => handleToggleSuspend(user)}
-                            title={isSuspended ? 'Activate User Account' : 'Suspend User Account'}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              background: isSuspended ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)',
-                              border: isSuspended ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid rgba(245, 158, 11, 0.35)',
-                              color: isSuspended ? 'var(--accent-emerald)' : 'var(--accent-amber)',
-                              padding: '5px 8px',
-                              borderRadius: '8px',
-                              cursor: 'pointer',
-                              fontSize: '0.75rem',
-                              fontWeight: 700,
-                              transition: 'all 0.2s ease'
-                            }}
-                          >
-                            <Power size={13} />
-                            {isSuspended ? 'Activate' : 'Suspend'}
-                          </button>
+                          {isMainAdminRow ? (
+                            <span
+                              title="Main Admin cannot be suspended or deleted"
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px',
+                                background: 'rgba(245, 158, 11, 0.14)',
+                                border: '1px solid rgba(245, 158, 11, 0.35)',
+                                color: '#fbbf24',
+                                padding: '5px 10px',
+                                borderRadius: '8px',
+                                fontSize: '0.73rem',
+                                fontWeight: 800,
+                                whiteSpace: 'nowrap'
+                              }}
+                            >
+                              <Lock size={12} />
+                              Main Admin
+                            </span>
+                          ) : (
+                            <>
+                              {/* Suspend / Activate Toggle Button */}
+                              <button
+                                onClick={() => handleToggleSuspend(user)}
+                                title={isSuspended ? 'Activate User Account' : 'Suspend User Account'}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  background: isSuspended ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)',
+                                  border: isSuspended ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid rgba(245, 158, 11, 0.35)',
+                                  color: isSuspended ? 'var(--accent-emerald)' : 'var(--accent-amber)',
+                                  padding: '5px 8px',
+                                  borderRadius: '8px',
+                                  cursor: 'pointer',
+                                  fontSize: '0.75rem',
+                                  fontWeight: 700,
+                                  transition: 'all 0.2s ease'
+                                }}
+                              >
+                                <Power size={13} />
+                                {isSuspended ? 'Activate' : 'Suspend'}
+                              </button>
 
-                          {/* Delete User Button */}
-                          <button
-                            className="btn-icon-sm"
-                            onClick={() => handleDelete(user)}
-                            title="Delete User Account"
-                            style={{
-                              background: 'rgba(244, 63, 94, 0.15)',
-                              border: '1px solid rgba(244, 63, 94, 0.35)',
-                              color: 'var(--accent-rose)',
-                              padding: '5px 8px',
-                              borderRadius: '8px'
-                            }}
-                          >
-                            <Trash2 size={14} />
-                          </button>
+                              {/* Delete User Button */}
+                              <button
+                                className="btn-icon-sm"
+                                onClick={() => handleDelete(user)}
+                                title="Delete User Account"
+                                style={{
+                                  background: 'rgba(244, 63, 94, 0.15)',
+                                  border: '1px solid rgba(244, 63, 94, 0.35)',
+                                  color: 'var(--accent-rose)',
+                                  padding: '5px 8px',
+                                  borderRadius: '8px'
+                                }}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -825,6 +893,7 @@ export function UserList({ onUpdateUserCount, openCreateUserTrigger, setOpenCrea
           setEditingUser(null);
         }}
         user={editingUser}
+        editor={currentUser}
         onUserUpdated={handleUserUpdated}
       />
 

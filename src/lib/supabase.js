@@ -29,6 +29,20 @@ const checkConnection = () => {
 // 1. PROFILES & USER MANAGEMENT API
 // ==========================================
 
+export const PROTECTED_ADMIN_MOBILE = '7777077377';
+
+export const isProtectedMainAdmin = (user) => {
+  if (!user) return false;
+  if (user.is_protected === true) return true;
+  const mobile = String(user.mobile_number || '').replace(/\D/g, '');
+  return mobile === PROTECTED_ADMIN_MOBILE;
+};
+
+export const isCurrentUserMainAdmin = (actor = null) => {
+  const sessionUser = actor || loadUserSession();
+  return isProtectedMainAdmin(sessionUser);
+};
+
 const LIGHTWEIGHT_PROFILE_COLUMNS =
   'id, full_name, first_name, middle_name, last_name, email, mobile_number, password, role, status, qr_charge_percent, qr_t1_charge_percent, custom_offline_charge, wallet_balance, t1_wallet_balance, commission_balance, reference, user_code, home_address, firm_address, kyc_status, parent_id, assigned_md_id, assigned_ds_id, created_at, updated_at';
 
@@ -519,6 +533,9 @@ export const updateUserQRCharge = async (userId, qrChargePercent) => {
   checkConnection();
 
   const { data: existing } = await supabase.from('profiles').select('*').eq('id', userId).single();
+  if (isProtectedMainAdmin(existing) && !isCurrentUserMainAdmin()) {
+    throw new Error('Only Main Admin can modify this protected account.');
+  }
   const oldInstant = roundRatePct(existing?.qr_charge_percent);
   const oldT1 = roundRatePct(existing?.qr_t1_charge_percent);
   const newInstant = roundRatePct(qrChargePercent);
@@ -553,6 +570,9 @@ export const updateUserQRT1Charge = async (userId, qrT1ChargePercent) => {
   checkConnection();
 
   const { data: existing } = await supabase.from('profiles').select('*').eq('id', userId).single();
+  if (isProtectedMainAdmin(existing) && !isCurrentUserMainAdmin()) {
+    throw new Error('Only Main Admin can modify this protected account.');
+  }
   const oldInstant = roundRatePct(existing?.qr_charge_percent);
   const oldT1 = roundRatePct(existing?.qr_t1_charge_percent);
   const newT1 = roundRatePct(qrT1ChargePercent);
@@ -587,6 +607,23 @@ export const updateUserProfile = async (userId, updateFields) => {
   checkConnection();
 
   const { data: existing } = await supabase.from('profiles').select('*').eq('id', userId).single();
+  if (isProtectedMainAdmin(existing)) {
+    if (!isCurrentUserMainAdmin()) {
+      throw new Error('Only Main Admin can edit this protected account.');
+    }
+    if (updateFields.role && updateFields.role !== 'admin') {
+      throw new Error('Main Admin role cannot be changed.');
+    }
+    if (updateFields.status && updateFields.status !== 'active') {
+      throw new Error('Main Admin account cannot be suspended or deactivated.');
+    }
+    if (
+      updateFields.mobile_number &&
+      String(updateFields.mobile_number).replace(/\D/g, '') !== PROTECTED_ADMIN_MOBILE
+    ) {
+      throw new Error('Main Admin mobile number is locked.');
+    }
+  }
   const oldInstant = roundRatePct(existing?.qr_charge_percent);
   const oldT1 = roundRatePct(existing?.qr_t1_charge_percent);
 
@@ -634,6 +671,16 @@ export const updateUserProfile = async (userId, updateFields) => {
 export const updateUserStatus = async (userId, status) => {
   checkConnection();
 
+  const { data: existing } = await supabase
+    .from('profiles')
+    .select('id, mobile_number, role')
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (isProtectedMainAdmin(existing) && status !== 'active') {
+    throw new Error('Main Admin account is protected and cannot be suspended or deactivated.');
+  }
+
   const { data, error } = await supabase
     .from('profiles')
     .update({ status: status })
@@ -649,6 +696,16 @@ export const updateUserStatus = async (userId, status) => {
 
 export const deleteUser = async (userId) => {
   checkConnection();
+
+  const { data: existing } = await supabase
+    .from('profiles')
+    .select('id, mobile_number, role')
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (isProtectedMainAdmin(existing)) {
+    throw new Error('Main Admin account is protected and cannot be deleted.');
+  }
 
   const { error } = await supabase
     .from('profiles')

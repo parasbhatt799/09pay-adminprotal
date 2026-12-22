@@ -410,6 +410,7 @@ export function App() {
           {isAdmin ? (
             activeTab === 'users' ? (
               <UserList 
+                currentUser={currentUser}
                 onUpdateUserCount={(count) => setTotalUsersCount(count)} 
                 openCreateUserTrigger={openCreateUserTrigger}
                 setOpenCreateUserTrigger={setOpenCreateUserTrigger}

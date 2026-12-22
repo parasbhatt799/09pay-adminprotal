@@ -14,7 +14,7 @@ import {
   DollarSign,
   Mail
 } from 'lucide-react';
-import { updateUserProfile, updateChildMarkupRates } from '../lib/supabase';
+import { updateUserProfile, updateChildMarkupRates, isProtectedMainAdmin, isCurrentUserMainAdmin } from '../lib/supabase';
 
 // Preset Profile Avatars (8 Selected Options - Male Default)
 const PRESET_AVATARS = [
@@ -30,6 +30,8 @@ const PRESET_AVATARS = [
 
 export function EditUserModal({ isOpen, onClose, user, onUserUpdated, editor = null }) {
   const isMarkupEditor = editor?.role === 'master_distributor' || editor?.role === 'distributor';
+  const isProtectedAdminTarget = isProtectedMainAdmin(user);
+  const viewerIsMainAdmin = isCurrentUserMainAdmin(editor);
   const [firstName, setFirstName] = useState('');
   const [middleName, setMiddleName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -120,6 +122,11 @@ export function EditUserModal({ isOpen, onClose, user, onUserUpdated, editor = n
     e.preventDefault();
     setErrorMsg('');
 
+    if (isProtectedAdminTarget && !viewerIsMainAdmin) {
+      setErrorMsg('Only Main Admin can edit this protected account.');
+      return;
+    }
+
     if (!firstName.trim()) {
       setErrorMsg('Please enter First Name.');
       return;
@@ -176,10 +183,10 @@ export function EditUserModal({ isOpen, onClose, user, onUserUpdated, editor = n
           middle_name: middleName.trim(),
           last_name: lastName.trim(),
           email: email.trim(),
-          mobile_number: mobileNumber.trim(),
+          mobile_number: isProtectedAdminTarget ? user.mobile_number : mobileNumber.trim(),
           password: password.trim(),
-          role: role,
-          status: status,
+          role: isProtectedAdminTarget ? 'admin' : role,
+          status: isProtectedAdminTarget ? 'active' : status,
           qr_charge_percent: isRateLocked ? Number(user.qr_charge_percent || 0) : Number(qrChargePercent) || 0,
           qr_t1_charge_percent: isRateLocked ? Number(user.qr_t1_charge_percent || 0) : Number(qrT1ChargePercent) || 0,
           custom_offline_charge: customOfflineCharge === '' ? null : Number(customOfflineCharge),
@@ -424,6 +431,8 @@ export function EditUserModal({ isOpen, onClose, user, onUserUpdated, editor = n
                       value={mobileNumber}
                       onChange={(e) => setMobileNumber(e.target.value.replace(/\D/g, ''))}
                       maxLength={10}
+                      disabled={isProtectedAdminTarget}
+                      style={{ cursor: isProtectedAdminTarget ? 'not-allowed' : 'text', opacity: isProtectedAdminTarget ? 0.75 : 1 }}
                       required
                     />
                   </div>
@@ -646,7 +655,7 @@ export function EditUserModal({ isOpen, onClose, user, onUserUpdated, editor = n
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   <label className="form-label">
                     Account Role
-                    {isMarkupEditor && (
+                    {(isMarkupEditor || isProtectedAdminTarget) && (
                       <span style={{ fontSize: '0.7rem', color: 'var(--accent-cyan)', marginLeft: '6px', fontWeight: 800 }}>
                         (Locked)
                       </span>
@@ -656,10 +665,10 @@ export function EditUserModal({ isOpen, onClose, user, onUserUpdated, editor = n
                     <ShieldCheck className="input-icon" size={18} />
                     <select
                       className="form-input"
-                      value={role}
+                      value={isProtectedAdminTarget ? 'admin' : role}
                       onChange={(e) => setRole(e.target.value)}
-                      disabled={isMarkupEditor}
-                      style={{ cursor: isMarkupEditor ? 'not-allowed' : 'pointer', opacity: isMarkupEditor ? 0.75 : 1 }}
+                      disabled={isMarkupEditor || isProtectedAdminTarget}
+                      style={{ cursor: (isMarkupEditor || isProtectedAdminTarget) ? 'not-allowed' : 'pointer', opacity: (isMarkupEditor || isProtectedAdminTarget) ? 0.75 : 1 }}
                     >
                       <option value="user">User (Retailer Access)</option>
                       <option value="distributor">Distributor (DS)</option>
@@ -684,12 +693,20 @@ export function EditUserModal({ isOpen, onClose, user, onUserUpdated, editor = n
                 </div>
 
                 <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Account Status</label>
+                  <label className="form-label">
+                    Account Status
+                    {isProtectedAdminTarget && (
+                      <span style={{ fontSize: '0.7rem', color: '#fbbf24', marginLeft: '6px', fontWeight: 800 }}>
+                        (Locked)
+                      </span>
+                    )}
+                  </label>
                   <select
                     className="form-input no-icon"
-                    value={status}
+                    value={isProtectedAdminTarget ? 'active' : status}
                     onChange={(e) => setStatus(e.target.value)}
-                    style={{ cursor: 'pointer' }}
+                    disabled={isProtectedAdminTarget}
+                    style={{ cursor: isProtectedAdminTarget ? 'not-allowed' : 'pointer', opacity: isProtectedAdminTarget ? 0.75 : 1 }}
                   >
                     <option value="active">Active (Full Access)</option>
                     <option value="suspended">Suspended (Blocked)</option>
