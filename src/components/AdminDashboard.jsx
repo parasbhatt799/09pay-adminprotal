@@ -33,6 +33,7 @@ import {
   DonutGaugeChart
 } from './DashboardCharts';
 import { getCache, setCache } from '../lib/queryCache';
+import { fetchUsePayBalance } from '../lib/usepay';
 
 export function AdminDashboard({ onNavigateToUsers, onNavigateTab, totalUsersCount = 0 }) {
   const initialCache = getCache('admin_dashboard_metrics');
@@ -44,6 +45,8 @@ export function AdminDashboard({ onNavigateToUsers, onNavigateTab, totalUsersCou
   const [ccBills, setCcBills] = useState(() => initialCache?.ccBills || []);
   const [liveBills, setLiveBills] = useState(() => initialCache?.liveBills || []);
   const [dbSummary, setDbSummary] = useState(() => initialCache?.dbSummary || null);
+  const [apiBalance, setApiBalance] = useState(() => getCache('usepay_balance') || null);
+  const [loadingApiBalance, setLoadingApiBalance] = useState(false);
   const [loading, setLoading] = useState(() => !initialCache);
 
   // Real-time Date Filter (Default: Today)
@@ -61,6 +64,21 @@ export function AdminDashboard({ onNavigateToUsers, onNavigateTab, totalUsersCou
     if (res) setDbSummary(res);
   };
 
+  const loadApiBalance = async () => {
+    try {
+      setLoadingApiBalance(true);
+      const res = await fetchUsePayBalance();
+      if (res && res.status === 'success' && res.data) {
+        setApiBalance(res.data);
+        setCache('usepay_balance', res.data);
+      }
+    } catch (err) {
+      console.error('Error fetching UsePay API balance:', err);
+    } finally {
+      setLoadingApiBalance(false);
+    }
+  };
+
   const loadMetrics = async (silent = false) => {
     try {
       if (!silent) setLoading(true);
@@ -72,7 +90,8 @@ export function AdminDashboard({ onNavigateToUsers, onNavigateTab, totalUsersCou
         fetchAllPayoutVerificationsAdmin().catch(() => []),
         fetchAllCCBillsAdmin().catch(() => []),
         fetchAllBillPaymentsAdmin().catch(() => []),
-        loadDbSummary(dateFilter, customStartDate, customEndDate).catch(() => null)
+        loadDbSummary(dateFilter, customStartDate, customEndDate).catch(() => null),
+        loadApiBalance().catch(() => null)
       ]);
 
       const nextUsers = Array.isArray(usersRes?.data) ? usersRes.data : [];
@@ -249,7 +268,7 @@ export function AdminDashboard({ onNavigateToUsers, onNavigateTab, totalUsersCou
     { label: 'Live Bill', val: liveBillChargeTotal, color: '#6366f1' }
   ];
 
-  // Live User Wallet & T+1 Wallet Balances (Non-Admin Accounts)
+  // Live User Wallet, T+1 Wallet, BBPS Wallet & Payout API Balance
   const nonAdminUsers = users.filter((u) => String(u.role || '').toLowerCase() !== 'admin');
   const totalUserWalletBalance = Number(
     nonAdminUsers.reduce((sum, u) => sum + Number(u.wallet_balance || 0), 0).toFixed(2)
@@ -259,13 +278,19 @@ export function AdminDashboard({ onNavigateToUsers, onNavigateTab, totalUsersCou
     nonAdminUsers.reduce((sum, u) => sum + Number(u.t1_wallet_balance || 0), 0).toFixed(2)
   );
   const t1HoldersCount = nonAdminUsers.filter((u) => Number(u.t1_wallet_balance || 0) > 0).length;
+  const bbpsWalletBalance = apiBalance?.bbps_wallet_balance !== undefined
+    ? Number(apiBalance.bbps_wallet_balance)
+    : (apiBalance?.balance !== undefined ? Number(apiBalance.balance) : null);
+  const payoutApiBalance = apiBalance?.payout_wallet_balance !== undefined
+    ? Number(apiBalance.payout_wallet_balance)
+    : null;
 
   const handleCardNavigate = (tab) => {
     if (onNavigateTab) onNavigateTab(tab);
   };
 
   return (
-    <div className="dashboard-container" style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+    <div className="dashboard-container" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
       {/* Page Header */}
       <div className="page-header" style={{ marginBottom: 0 }}>
         <div>
@@ -280,15 +305,15 @@ export function AdminDashboard({ onNavigateToUsers, onNavigateTab, totalUsersCou
         </button>
       </div>
 
-      {/* Top Live Wallet Summary Cards (User Wallet Balance & T+1 Wallet Balance) */}
+      {/* Compact 4-Card Live Wallet Strip */}
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-          gap: '1.1rem'
+          gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+          gap: '0.85rem'
         }}
       >
-        {/* Total User Wallet Balance */}
+        {/* 1. Total User Wallet Balance */}
         <div
           className="glass-card"
           onClick={() => (onNavigateToUsers ? onNavigateToUsers() : handleCardNavigate('users'))}
@@ -300,32 +325,32 @@ export function AdminDashboard({ onNavigateToUsers, onNavigateTab, totalUsersCou
             }
           }}
           style={{
-            padding: '1.25rem 1.4rem',
+            padding: '0.85rem 1rem',
             cursor: 'pointer',
-            borderTop: '3px solid var(--accent-emerald)',
+            borderTop: '2.5px solid var(--accent-emerald)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: '1rem',
+            gap: '0.75rem',
             background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.1), rgba(15, 23, 42, 0.65))'
           }}
         >
-          <div>
-            <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Total User Wallet Balance
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              Total User Wallet
             </div>
-            <div style={{ fontSize: '1.75rem', fontWeight: 900, color: 'var(--accent-emerald)', fontFamily: 'var(--font-mono)', marginTop: '0.35rem' }}>
+            <div style={{ fontSize: '1.25rem', fontWeight: 900, color: 'var(--accent-emerald)', fontFamily: 'var(--font-mono)', marginTop: '0.2rem', lineHeight: 1.2 }}>
               ₹{totalUserWalletBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
-            <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
-              {walletHoldersCount} {walletHoldersCount === 1 ? 'account' : 'accounts'} with active balance • Click to view users
+            <div style={{ fontSize: '0.67rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
+              {walletHoldersCount} {walletHoldersCount === 1 ? 'account' : 'accounts'} active
             </div>
           </div>
           <div
             style={{
-              width: '48px',
-              height: '48px',
-              borderRadius: '14px',
+              width: '36px',
+              height: '36px',
+              borderRadius: '10px',
               background: 'rgba(16, 185, 129, 0.16)',
               border: '1px solid rgba(16, 185, 129, 0.35)',
               color: 'var(--accent-emerald)',
@@ -335,11 +360,11 @@ export function AdminDashboard({ onNavigateToUsers, onNavigateTab, totalUsersCou
               flexShrink: 0
             }}
           >
-            <Wallet size={24} />
+            <Wallet size={18} />
           </div>
         </div>
 
-        {/* Total T+1 Wallet Balance */}
+        {/* 2. Total T+1 Wallet Balance */}
         <div
           className="glass-card"
           onClick={() => (onNavigateToUsers ? onNavigateToUsers() : handleCardNavigate('users'))}
@@ -351,32 +376,32 @@ export function AdminDashboard({ onNavigateToUsers, onNavigateTab, totalUsersCou
             }
           }}
           style={{
-            padding: '1.25rem 1.4rem',
+            padding: '0.85rem 1rem',
             cursor: 'pointer',
-            borderTop: '3px solid #f59e0b',
+            borderTop: '2.5px solid #f59e0b',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: '1rem',
+            gap: '0.75rem',
             background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.1), rgba(15, 23, 42, 0.65))'
           }}
         >
-          <div>
-            <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Total T+1 Wallet Balance
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              Total T+1 Wallet
             </div>
-            <div style={{ fontSize: '1.75rem', fontWeight: 900, color: '#fbbf24', fontFamily: 'var(--font-mono)', marginTop: '0.35rem' }}>
+            <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#fbbf24', fontFamily: 'var(--font-mono)', marginTop: '0.2rem', lineHeight: 1.2 }}>
               ₹{totalT1WalletBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
-            <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
-              {t1HoldersCount} {t1HoldersCount === 1 ? 'account' : 'accounts'} holding T+1 • Settles Next Day 11:00 AM
+            <div style={{ fontSize: '0.67rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
+              {t1HoldersCount} {t1HoldersCount === 1 ? 'account' : 'accounts'} holding
             </div>
           </div>
           <div
             style={{
-              width: '48px',
-              height: '48px',
-              borderRadius: '14px',
+              width: '36px',
+              height: '36px',
+              borderRadius: '10px',
               background: 'rgba(245, 158, 11, 0.16)',
               border: '1px solid rgba(245, 158, 11, 0.35)',
               color: '#fbbf24',
@@ -386,7 +411,129 @@ export function AdminDashboard({ onNavigateToUsers, onNavigateTab, totalUsersCou
               flexShrink: 0
             }}
           >
-            <Clock size={24} />
+            <Clock size={18} />
+          </div>
+        </div>
+
+        {/* 3. BBPS Wallet (UsePay API) */}
+        <div
+          className="glass-card"
+          style={{
+            padding: '0.85rem 1rem',
+            borderTop: '2.5px solid #6366f1',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.75rem',
+            background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.12), rgba(15, 23, 42, 0.65))'
+          }}
+          title={apiBalance?.company_name ? `Agent: ${apiBalance.company_name}` : 'BBPS API Wallet'}
+        >
+          <div style={{ minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+              <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                BBPS Wallet
+              </span>
+              <button
+                type="button"
+                onClick={loadApiBalance}
+                title="Refresh BBPS Balance"
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: 'var(--text-muted)',
+                  cursor: 'pointer',
+                  padding: '2px',
+                  display: 'inline-flex',
+                  alignItems: 'center'
+                }}
+              >
+                <RefreshCw size={11} className={loadingApiBalance ? 'spin' : ''} />
+              </button>
+            </div>
+            <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#818cf8', fontFamily: 'var(--font-mono)', marginTop: '0.2rem', lineHeight: 1.2 }}>
+              ₹{bbpsWalletBalance !== null ? bbpsWalletBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'}
+            </div>
+            <div style={{ fontSize: '0.67rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
+              Live B2B BBPS balance
+            </div>
+          </div>
+          <div
+            style={{
+              width: '36px',
+              height: '36px',
+              borderRadius: '10px',
+              background: 'rgba(99, 102, 241, 0.18)',
+              border: '1px solid rgba(99, 102, 241, 0.35)',
+              color: '#818cf8',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0
+            }}
+          >
+            <Receipt size={18} />
+          </div>
+        </div>
+
+        {/* 4. Payout Balance (UsePay API) */}
+        <div
+          className="glass-card"
+          style={{
+            padding: '0.85rem 1rem',
+            borderTop: '2.5px solid #38bdf8',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.75rem',
+            background: 'linear-gradient(135deg, rgba(56, 189, 248, 0.12), rgba(15, 23, 42, 0.65))'
+          }}
+          title={apiBalance?.company_name ? `Agent: ${apiBalance.company_name}` : 'Payout API Wallet'}
+        >
+          <div style={{ minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+              <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                Payout Balance
+              </span>
+              <button
+                type="button"
+                onClick={loadApiBalance}
+                title="Refresh Payout Balance"
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: 'var(--text-muted)',
+                  cursor: 'pointer',
+                  padding: '2px',
+                  display: 'inline-flex',
+                  alignItems: 'center'
+                }}
+              >
+                <RefreshCw size={11} className={loadingApiBalance ? 'spin' : ''} />
+              </button>
+            </div>
+            <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#38bdf8', fontFamily: 'var(--font-mono)', marginTop: '0.2rem', lineHeight: 1.2 }}>
+              ₹{payoutApiBalance !== null ? payoutApiBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'}
+            </div>
+            <div style={{ fontSize: '0.67rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
+              Live B2B Payout balance
+            </div>
+          </div>
+          <div
+            style={{
+              width: '36px',
+              height: '36px',
+              borderRadius: '10px',
+              background: 'rgba(56, 189, 248, 0.16)',
+              border: '1px solid rgba(56, 189, 248, 0.35)',
+              color: '#38bdf8',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0
+            }}
+          >
+            <Send size={18} />
           </div>
         </div>
       </div>

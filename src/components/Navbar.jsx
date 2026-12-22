@@ -1,14 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Shield, Smartphone, Menu, Wallet, RefreshCw, LogOut, User, ChevronDown, Clock, AlertTriangle } from 'lucide-react';
-import { fetchUsePayBalance } from '../lib/usepay';
+import { LogOut, User, ChevronDown, Clock, AlertTriangle } from 'lucide-react';
 import { getAmcExpiryDate, fetchAmcStatusFromSuperAdmin, calculateAmcCountdown } from '../lib/amc';
 
-export function Navbar({ currentUser, onToggleSidebar, onLogout, onOpenProfileModal }) {
+export function Navbar({ currentUser, onToggleSidebar, onLogout, onOpenProfileModal, onNavigateTab }) {
   const isAdmin = currentUser?.role === 'admin';
-  const initial = currentUser?.full_name?.charAt(0)?.toUpperCase() || 'U';
-
-  const [balanceData, setBalanceData] = useState(null);
-  const [loadingBalance, setLoadingBalance] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   
   // AMC Countdown state
@@ -41,30 +36,6 @@ export function Navbar({ currentUser, onToggleSidebar, onLogout, onOpenProfileMo
     };
   }, []);
 
-  const loadBalance = async () => {
-    try {
-      setLoadingBalance(true);
-      const res = await fetchUsePayBalance();
-      if (res && res.status === 'success' && res.data) {
-        setBalanceData(res.data);
-      }
-    } catch (err) {
-      console.error('Error fetching header balance:', err);
-    } finally {
-      setLoadingBalance(false);
-    }
-  };
-
-  useEffect(() => {
-    if (isAdmin) {
-      loadBalance();
-      const pollTimer = setInterval(() => {
-        loadBalance();
-      }, 10000);
-      return () => clearInterval(pollTimer);
-    }
-  }, [isAdmin]);
-
   // Click outside listener for profile dropdown
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -75,14 +46,6 @@ export function Navbar({ currentUser, onToggleSidebar, onLogout, onOpenProfileMo
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
-
-  const balanceAmount = balanceData?.bbps_wallet_balance !== undefined
-    ? Number(balanceData.bbps_wallet_balance)
-    : (balanceData?.balance !== undefined ? Number(balanceData.balance) : null);
-  const payoutBalanceAmount = balanceData?.payout_wallet_balance !== undefined
-    ? Number(balanceData.payout_wallet_balance)
-    : null;
-  const companyName = balanceData?.company_name || '';
 
   return (
     <header className="navbar">
@@ -101,82 +64,7 @@ export function Navbar({ currentUser, onToggleSidebar, onLogout, onOpenProfileMo
       </div>
 
       <div className="nav-actions" style={{ gap: '1.25rem' }}>
-        {/* Live B2B API Wallet Balance Display in Header (ADMIN ONLY) */}
-        {isAdmin && (
-          <div 
-            className="header-wallet-card"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.65rem',
-              background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.15) 0%, rgba(6, 182, 212, 0.08) 100%)',
-              border: '1px solid rgba(16, 185, 129, 0.35)',
-              padding: '0.45rem 0.95rem',
-              borderRadius: '12px',
-              boxShadow: '0 4px 15px rgba(16, 185, 129, 0.15)',
-              transition: 'all 0.2s ease'
-            }}
-            title={companyName ? `Agent: ${companyName}` : 'B2B API Balance'}
-          >
-            <div 
-              style={{
-                width: '32px',
-                height: '32px',
-                borderRadius: '9px',
-                background: 'rgba(16, 185, 129, 0.25)',
-                color: 'var(--accent-emerald)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                boxShadow: '0 2px 8px rgba(16, 185, 129, 0.3)'
-              }}
-            >
-              <Wallet size={17} />
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left', lineHeight: '1.2' }}>
-              <span style={{ fontSize: '0.62rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                BBPS Wallet
-              </span>
-              <strong style={{ fontSize: '0.95rem', fontWeight: 900, color: 'var(--accent-emerald)', fontFamily: 'var(--font-mono)' }}>
-                ₹{balanceAmount !== null ? balanceAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '1,430.00'}
-              </strong>
-            </div>
-
-            {payoutBalanceAmount !== null && (
-              <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left', lineHeight: '1.2', paddingLeft: '0.65rem', borderLeft: '1px solid rgba(16, 185, 129, 0.3)' }}>
-                <span style={{ fontSize: '0.62rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                  Payout Wallet
-                </span>
-                <strong style={{ fontSize: '0.95rem', fontWeight: 900, color: '#38bdf8', fontFamily: 'var(--font-mono)' }}>
-                  ₹{payoutBalanceAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                </strong>
-              </div>
-            )}
-
-            <button
-              onClick={loadBalance}
-              title="Refresh API Wallet Balance"
-              style={{
-                background: 'rgba(255, 255, 255, 0.06)',
-                border: '1px solid var(--border-color)',
-                color: 'var(--text-muted)',
-                cursor: 'pointer',
-                padding: '5px',
-                borderRadius: '8px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                transition: 'all 0.2s ease',
-                marginLeft: '2px'
-              }}
-            >
-              <RefreshCw size={13} className={loadingBalance ? 'spin' : ''} />
-            </button>
-          </div>
-        )}
-
-        {/* AMC Expiry & 3-Day Grace Period Live Countdown Card (ADMIN ONLY Header next to Wallet) */}
+        {/* AMC Expiry & 3-Day Grace Period Live Countdown Card (ADMIN ONLY Header) */}
         {isAdmin && amcStatus?.shouldShowCountdown && (
           <div
             onClick={() => {
