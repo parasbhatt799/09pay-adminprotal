@@ -49,6 +49,7 @@ export function SystemSuspendedScreen({ onStatusRestored, isEmbedded = false, on
   const [copiedUpi, setCopiedUpi] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
+  const [submitPopup, setSubmitPopup] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
 
   const [registeredUuid, setRegisteredUuid] = useState(CLIENT_ID);
@@ -509,6 +510,16 @@ export function SystemSuspendedScreen({ onStatusRestored, isEmbedded = false, on
         setDebugResponse(`⚠️ Server Response (${lastStatusCode}): ${shortErr || 'Communication failure'}`);
       }
 
+      const planLabelMap = {
+        monthly: '1 Month Plan (30 Days)',
+        half_yearly: '6 Months Plan (180 Days)',
+        yearly: '1 Year Plan (365 Days)'
+      };
+      setSubmitPopup({
+        planLabel: planLabelMap[selectedPlan] || selectedPlan,
+        amount: Number(currentAmount),
+        utr: transactionId.trim()
+      });
       setSubmitSuccess(true);
       setTransactionId('');
       setReceiptUrl('');
@@ -655,8 +666,31 @@ export function SystemSuspendedScreen({ onStatusRestored, isEmbedded = false, on
 
 
           <p style={{ fontSize: '0.775rem', color: '#94a3b8', maxWidth: '540px', margin: '0 auto', lineHeight: 1.4 }}>
-            Your portal maintenance period has ended. Select a plan below, scan the payment QR code, and submit your Transaction UTR to unlock access instantly.
+            Select a plan below, scan the payment QR code, and submit your Transaction UTR for Admin payment verification.
           </p>
+
+          {/* 24-48 Hour Verification Notice Strip */}
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '0.45rem',
+              marginTop: '0.55rem',
+              padding: '0.45rem 0.9rem',
+              borderRadius: '10px',
+              background: 'rgba(245, 158, 11, 0.14)',
+              border: '1px solid rgba(245, 158, 11, 0.4)',
+              color: '#fde68a',
+              fontSize: '0.76rem',
+              fontWeight: 700,
+              maxWidth: '620px',
+              lineHeight: 1.35
+            }}
+          >
+            <Clock size={14} style={{ color: '#fbbf24', flexShrink: 0 }} />
+            <span>Service will resume within 24 to 48 hours after Admin payment verification.</span>
+          </div>
 
           {/* Next Renewal & Expiry Status Banner */}
           {rawExpiresAt && (
@@ -883,7 +917,7 @@ export function SystemSuspendedScreen({ onStatusRestored, isEmbedded = false, on
                   Payment Proof Submitted!
                 </h4>
                 <p style={{ fontSize: '0.775rem', color: '#94a3b8', lineHeight: 1.4, marginBottom: '0.75rem' }}>
-                  Your renewal request has been sent to Super Admin. Once approved, your portal access will auto-unlock instantly.
+                  Your request is pending for Admin approval, and your service will resume within 24 to 48 hours after payment verification.
                 </p>
                 {debugResponse && (
                   <div style={{ fontSize: '0.7rem', color: 'var(--accent-cyan)', background: 'rgba(6, 182, 212, 0.1)', padding: '6px 10px', borderRadius: '8px', marginBottom: '0.75rem', wordBreak: 'break-all' }}>
@@ -1098,6 +1132,113 @@ export function SystemSuspendedScreen({ onStatusRestored, isEmbedded = false, on
           Listening for Super Admin Approval & Activation Signal...
         </div>
       </div>
+
+      {/* Post-Submit Confirmation Popup Modal */}
+      {submitPopup && (
+        <div
+          onClick={() => setSubmitPopup(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(2, 6, 23, 0.78)',
+            backdropFilter: 'blur(8px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '1rem',
+            zIndex: 99999999
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '440px',
+              background: 'rgba(15, 23, 42, 0.98)',
+              border: '1px solid rgba(16, 185, 129, 0.45)',
+              borderRadius: '20px',
+              padding: '1.75rem 1.5rem',
+              textAlign: 'center',
+              boxShadow: '0 24px 60px rgba(0, 0, 0, 0.65), 0 0 30px rgba(16, 185, 129, 0.18)',
+              color: '#ffffff'
+            }}
+          >
+            <div
+              style={{
+                width: '56px',
+                height: '56px',
+                borderRadius: '16px',
+                margin: '0 auto 1rem',
+                background: 'rgba(16, 185, 129, 0.16)',
+                border: '1px solid rgba(16, 185, 129, 0.4)',
+                color: 'var(--accent-emerald)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}
+            >
+              <Clock size={28} />
+            </div>
+
+            <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '1.15rem', fontWeight: 900, color: '#ffffff' }}>
+              Payment Request Pending Approval
+            </h3>
+
+            <p style={{ margin: '0 0 1rem 0', fontSize: '0.86rem', color: '#cbd5e1', lineHeight: 1.55 }}>
+              Your request is pending for Admin approval, and your service will resume within <strong style={{ color: '#fbbf24' }}>24 to 48 hours</strong> after payment verification.
+            </p>
+
+            <div
+              style={{
+                background: 'rgba(2, 6, 23, 0.7)',
+                border: '1px solid rgba(255, 255, 255, 0.1)',
+                borderRadius: '12px',
+                padding: '0.7rem 0.9rem',
+                marginBottom: '1.25rem',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.35rem',
+                fontSize: '0.78rem',
+                textAlign: 'left'
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
+                <span style={{ color: '#94a3b8' }}>Plan:</span>
+                <strong style={{ color: '#f8fafc' }}>{submitPopup.planLabel}</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
+                <span style={{ color: '#94a3b8' }}>Amount:</span>
+                <strong style={{ color: 'var(--accent-emerald)', fontFamily: 'var(--font-mono)' }}>
+                  ₹{Number(submitPopup.amount || 0).toLocaleString('en-IN')}
+                </strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
+                <span style={{ color: '#94a3b8' }}>UTR / Transaction ID:</span>
+                <strong style={{ color: 'var(--accent-cyan)', fontFamily: 'var(--font-mono)' }}>{submitPopup.utr}</strong>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setSubmitPopup(null)}
+              style={{
+                width: '100%',
+                padding: '0.7rem 1rem',
+                borderRadius: '12px',
+                background: 'linear-gradient(135deg, #10b981, #059669)',
+                border: 'none',
+                color: '#ffffff',
+                fontSize: '0.88rem',
+                fontWeight: 800,
+                cursor: 'pointer',
+                boxShadow: '0 6px 18px rgba(16, 185, 129, 0.35)'
+              }}
+            >
+              OK, Got It
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
