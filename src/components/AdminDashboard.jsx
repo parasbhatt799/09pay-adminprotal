@@ -10,7 +10,9 @@ import {
   RefreshCw,
   TrendingUp,
   Wallet,
-  Clock
+  Clock,
+  AlertTriangle,
+  ArrowRight
 } from 'lucide-react';
 import {
   fetchUsersList,
@@ -34,6 +36,7 @@ import {
 } from './DashboardCharts';
 import { getCache, setCache } from '../lib/queryCache';
 import { fetchUsePayBalance } from '../lib/usepay';
+import { getAmcExpiryDate, calculateAmcCountdown } from '../lib/amc';
 
 export function AdminDashboard({ onNavigateToUsers, onNavigateTab, totalUsersCount = 0 }) {
   const initialCache = getCache('admin_dashboard_metrics');
@@ -47,6 +50,7 @@ export function AdminDashboard({ onNavigateToUsers, onNavigateTab, totalUsersCou
   const [dbSummary, setDbSummary] = useState(() => initialCache?.dbSummary || null);
   const [apiBalance, setApiBalance] = useState(() => getCache('usepay_balance') || null);
   const [loadingApiBalance, setLoadingApiBalance] = useState(false);
+  const [amcStatus, setAmcStatus] = useState(() => calculateAmcCountdown(getAmcExpiryDate()));
   const [loading, setLoading] = useState(() => !initialCache);
 
   // Real-time Date Filter (Default: Today)
@@ -124,6 +128,18 @@ export function AdminDashboard({ onNavigateToUsers, onNavigateTab, totalUsersCou
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    const syncAmc = () => setAmcStatus(calculateAmcCountdown(getAmcExpiryDate()));
+    const amcTimer = setInterval(syncAmc, 1000);
+    window.addEventListener('09pay-amc-updated', syncAmc);
+    window.addEventListener('storage', syncAmc);
+    return () => {
+      clearInterval(amcTimer);
+      window.removeEventListener('09pay-amc-updated', syncAmc);
+      window.removeEventListener('storage', syncAmc);
+    };
+  }, []);
 
   useEffect(() => {
     loadDbSummary(dateFilter, customStartDate, customEndDate);
@@ -291,6 +307,99 @@ export function AdminDashboard({ onNavigateToUsers, onNavigateTab, totalUsersCou
 
   return (
     <div className="dashboard-container" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+      {/* Red AMC Expiry Notice Banner (Shown only when <= 3 days remaining, in Grace Period, or Expired) */}
+      {amcStatus?.shouldShowCountdown && (
+        <div
+          role="alert"
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '1rem',
+            padding: '0.95rem 1.25rem',
+            borderRadius: '14px',
+            background: 'linear-gradient(135deg, rgba(220, 38, 38, 0.22) 0%, rgba(153, 27, 27, 0.16) 100%)',
+            border: '1px solid rgba(248, 113, 113, 0.55)',
+            boxShadow: '0 6px 24px rgba(220, 38, 38, 0.18)'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flex: '1 1 320px' }}>
+            <div
+              style={{
+                width: '40px',
+                height: '40px',
+                borderRadius: '11px',
+                background: 'rgba(239, 68, 68, 0.25)',
+                border: '1px solid rgba(248, 113, 113, 0.5)',
+                color: '#fca5a5',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0
+              }}
+            >
+              <AlertTriangle size={20} />
+            </div>
+            <div style={{ lineHeight: 1.4 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <strong style={{ color: '#fecaca', fontSize: '0.9rem', fontWeight: 900, letterSpacing: '0.01em' }}>
+                  {amcStatus.phase === 'expired'
+                    ? 'AMC Plan Expired — Immediate Renewal Required'
+                    : amcStatus.phase === 'grace'
+                    ? 'Urgent Notice: AMC Grace Period Active'
+                    : 'AMC Renewal Notice: Plan Expiring Soon'}
+                </strong>
+                <span
+                  style={{
+                    fontSize: '0.72rem',
+                    fontWeight: 800,
+                    fontFamily: 'var(--font-mono)',
+                    color: '#ffffff',
+                    background: 'rgba(220, 38, 38, 0.75)',
+                    border: '1px solid rgba(254, 202, 202, 0.45)',
+                    padding: '2px 8px',
+                    borderRadius: '999px'
+                  }}
+                >
+                  {amcStatus.phase === 'expired' ? 'EXPIRED' : amcStatus.formattedTime}
+                </span>
+              </div>
+              <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.8rem', color: '#fee2e2' }}>
+                {amcStatus.phase === 'expired'
+                  ? `Your 09Pay AMC plan (expired on ${amcStatus.formattedExpiryDate}) has exceeded its 3-day grace period. Please renew immediately to avoid panel suspension.`
+                  : amcStatus.phase === 'grace'
+                  ? `Your 09Pay AMC plan expired on ${amcStatus.formattedExpiryDate}. Only ${amcStatus.formattedTime} remaining in your 3-day grace period before automatic panel suspension.`
+                  : `Your 09Pay AMC plan will expire on ${amcStatus.formattedExpiryDate}. Please renew before expiry to continue uninterrupted panel services.`}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => handleCardNavigate('maintenance-pay')}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.4rem',
+              padding: '0.55rem 1rem',
+              borderRadius: '10px',
+              background: '#dc2626',
+              border: '1px solid rgba(254, 202, 202, 0.4)',
+              color: '#ffffff',
+              fontSize: '0.8rem',
+              fontWeight: 800,
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+              boxShadow: '0 4px 14px rgba(220, 38, 38, 0.35)'
+            }}
+          >
+            Renew AMC Now
+            <ArrowRight size={15} />
+          </button>
+        </div>
+      )}
+
       {/* Page Header */}
       <div className="page-header" style={{ marginBottom: 0 }}>
         <div>
