@@ -8,7 +8,9 @@ import {
   CreditCard,
   Calendar,
   RefreshCw,
-  TrendingUp
+  TrendingUp,
+  Wallet,
+  Clock
 } from 'lucide-react';
 import {
   fetchUsersList,
@@ -247,6 +249,17 @@ export function AdminDashboard({ onNavigateToUsers, onNavigateTab, totalUsersCou
     { label: 'Live Bill', val: liveBillChargeTotal, color: '#6366f1' }
   ];
 
+  // Live User Wallet & T+1 Wallet Balances (Non-Admin Accounts)
+  const nonAdminUsers = users.filter((u) => String(u.role || '').toLowerCase() !== 'admin');
+  const totalUserWalletBalance = Number(
+    nonAdminUsers.reduce((sum, u) => sum + Number(u.wallet_balance || 0), 0).toFixed(2)
+  );
+  const walletHoldersCount = nonAdminUsers.filter((u) => Number(u.wallet_balance || 0) > 0).length;
+  const totalT1WalletBalance = Number(
+    nonAdminUsers.reduce((sum, u) => sum + Number(u.t1_wallet_balance || 0), 0).toFixed(2)
+  );
+  const t1HoldersCount = nonAdminUsers.filter((u) => Number(u.t1_wallet_balance || 0) > 0).length;
+
   const handleCardNavigate = (tab) => {
     if (onNavigateTab) onNavigateTab(tab);
   };
@@ -265,6 +278,117 @@ export function AdminDashboard({ onNavigateToUsers, onNavigateTab, totalUsersCou
           <RefreshCw size={16} className={loading ? 'spin' : ''} />
           Refresh
         </button>
+      </div>
+
+      {/* Top Live Wallet Summary Cards (User Wallet Balance & T+1 Wallet Balance) */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+          gap: '1.1rem'
+        }}
+      >
+        {/* Total User Wallet Balance */}
+        <div
+          className="glass-card"
+          onClick={() => (onNavigateToUsers ? onNavigateToUsers() : handleCardNavigate('users'))}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              onNavigateToUsers ? onNavigateToUsers() : handleCardNavigate('users');
+            }
+          }}
+          style={{
+            padding: '1.25rem 1.4rem',
+            cursor: 'pointer',
+            borderTop: '3px solid var(--accent-emerald)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '1rem',
+            background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.1), rgba(15, 23, 42, 0.65))'
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              Total User Wallet Balance
+            </div>
+            <div style={{ fontSize: '1.75rem', fontWeight: 900, color: 'var(--accent-emerald)', fontFamily: 'var(--font-mono)', marginTop: '0.35rem' }}>
+              ₹{totalUserWalletBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </div>
+            <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
+              {walletHoldersCount} {walletHoldersCount === 1 ? 'account' : 'accounts'} with active balance • Click to view users
+            </div>
+          </div>
+          <div
+            style={{
+              width: '48px',
+              height: '48px',
+              borderRadius: '14px',
+              background: 'rgba(16, 185, 129, 0.16)',
+              border: '1px solid rgba(16, 185, 129, 0.35)',
+              color: 'var(--accent-emerald)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0
+            }}
+          >
+            <Wallet size={24} />
+          </div>
+        </div>
+
+        {/* Total T+1 Wallet Balance */}
+        <div
+          className="glass-card"
+          onClick={() => (onNavigateToUsers ? onNavigateToUsers() : handleCardNavigate('users'))}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              onNavigateToUsers ? onNavigateToUsers() : handleCardNavigate('users');
+            }
+          }}
+          style={{
+            padding: '1.25rem 1.4rem',
+            cursor: 'pointer',
+            borderTop: '3px solid #f59e0b',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '1rem',
+            background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.1), rgba(15, 23, 42, 0.65))'
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              Total T+1 Wallet Balance
+            </div>
+            <div style={{ fontSize: '1.75rem', fontWeight: 900, color: '#fbbf24', fontFamily: 'var(--font-mono)', marginTop: '0.35rem' }}>
+              ₹{totalT1WalletBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </div>
+            <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
+              {t1HoldersCount} {t1HoldersCount === 1 ? 'account' : 'accounts'} holding T+1 • Settles Next Day 11:00 AM
+            </div>
+          </div>
+          <div
+            style={{
+              width: '48px',
+              height: '48px',
+              borderRadius: '14px',
+              background: 'rgba(245, 158, 11, 0.16)',
+              border: '1px solid rgba(245, 158, 11, 0.35)',
+              color: '#fbbf24',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0
+            }}
+          >
+            <Clock size={24} />
+          </div>
+        </div>
       </div>
 
       {/* Real-Time Date Filter + 6 Service Cards */}
