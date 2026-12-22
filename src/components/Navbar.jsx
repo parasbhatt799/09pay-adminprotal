@@ -1,23 +1,39 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { LogOut, User, ChevronDown, Clock, AlertTriangle } from 'lucide-react';
+import { LogOut, User, ChevronDown, Clock, Calendar, AlertTriangle } from 'lucide-react';
 import { getAmcExpiryDate, fetchAmcStatusFromSuperAdmin, calculateAmcCountdown } from '../lib/amc';
+
+const getHeaderDisplayName = (user) => {
+  if (!user) return 'User';
+  const first = String(user.first_name || '').trim();
+  const middle = String(user.middle_name || '').trim();
+  if (first || middle) {
+    return [first, middle].filter(Boolean).join(' ');
+  }
+  const parts = String(user.full_name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return parts.slice(0, 2).join(' ');
+  }
+  return parts[0] || 'User';
+};
 
 export function Navbar({ currentUser, onToggleSidebar, onLogout, onOpenProfileModal, onNavigateTab }) {
   const isAdmin = currentUser?.role === 'admin';
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const [currentTime, setCurrentTime] = useState(() => new Date());
   
   // AMC Countdown state
   const [amcStatus, setAmcStatus] = useState(() => calculateAmcCountdown(getAmcExpiryDate()));
 
   const dropdownRef = useRef(null);
 
-  // Poll / sync AMC Expiry from Super Admin & update 1-second live ticker
+  // Poll / sync AMC Expiry from Super Admin & update 1-second live clock + AMC ticker
   useEffect(() => {
     // 1. Initial Super Admin status fetch
     fetchAmcStatusFromSuperAdmin();
 
     // 2. Ticking interval every 1000ms
     const timer = setInterval(() => {
+      setCurrentTime(new Date());
       const currentExpiry = getAmcExpiryDate();
       setAmcStatus(calculateAmcCountdown(currentExpiry));
     }, 1000);
@@ -46,6 +62,20 @@ export function Navbar({ currentUser, onToggleSidebar, onLogout, onOpenProfileMo
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
+
+  const formattedHeaderDate = currentTime.toLocaleDateString('en-IN', {
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric'
+  });
+  const formattedHeaderTime = currentTime.toLocaleTimeString('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true
+  });
+  const headerDisplayName = getHeaderDisplayName(currentUser);
 
   return (
     <header className="navbar">
@@ -149,6 +179,33 @@ export function Navbar({ currentUser, onToggleSidebar, onLogout, onOpenProfileMo
           </div>
         )}
 
+        {/* Live Current Date & Time (Left of Profile) */}
+        <div
+          className="header-datetime-pill"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.6rem',
+            padding: '0.4rem 0.85rem',
+            borderRadius: '10px',
+            background: 'rgba(15, 23, 42, 0.6)',
+            border: '1px solid rgba(255, 255, 255, 0.1)',
+            fontSize: '0.78rem',
+            lineHeight: 1.2,
+            whiteSpace: 'nowrap'
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+            <Calendar size={13} style={{ color: 'var(--accent-cyan)' }} />
+            {formattedHeaderDate}
+          </span>
+          <span style={{ width: '1px', height: '14px', background: 'rgba(255, 255, 255, 0.14)' }} />
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', color: '#ffffff', fontWeight: 800, fontFamily: 'var(--font-mono)' }}>
+            <Clock size={13} style={{ color: 'var(--accent-emerald)' }} />
+            {formattedHeaderTime}
+          </span>
+        </div>
+
         {/* User Profile Dropdown Area in Header */}
         <div ref={dropdownRef} style={{ position: 'relative' }}>
           <div 
@@ -174,7 +231,7 @@ export function Navbar({ currentUser, onToggleSidebar, onLogout, onOpenProfileMo
               />
             </div>
             <div className="user-details-header">
-              <span className="user-name-header" style={{ fontSize: '0.925rem', fontWeight: 800 }}>{currentUser?.full_name || 'User'}</span>
+              <span className="user-name-header" style={{ fontSize: '0.925rem', fontWeight: 800 }}>{headerDisplayName}</span>
             </div>
             <ChevronDown 
               size={16} 
